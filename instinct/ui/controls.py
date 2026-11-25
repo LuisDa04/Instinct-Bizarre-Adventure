@@ -186,6 +186,12 @@ class Controls:
         return (int(x), int(y))
 
     def _zoom(self, direction: int) -> None:
-        """Ajusta el tamaño de celda con tope en ambos extremos."""
+        """Ajusta el tamaño de celda y descarta el hover ya resuelto.
+
+        La celda se calculaba con el zoom anterior; hasta el próximo
+        MOUSEMOTION no hay forma de saber cuál queda bajo el ratón, así que
+        se deja en None para que no persista una criatura de la celda vieja.
+        """
         new_size = self.state.tile_size + direction * ZOOM_STEP
         self.state.tile_size = max(MIN_TILE_SIZE, min(MAX_TILE_SIZE, new_size))
+        self.state.hover_cell = None

@@ -21,6 +21,7 @@ from instinct.ui.constants import (  # noqa: E402
     HEALTH_BAR_FULL,
     HEALTH_BAR_HEIGHT,
     HEALTH_BAR_INSET,
+    LOG_HEIGHT,
     MAX_TILE_SIZE,
     MIN_TILE_SIZE,
     PANEL_WIDTH,
@@ -281,3 +282,113 @@ def test_panel_prefers_exact_catalog_key_over_casefold_match() -> None:
     assert view._species_icon(state, "Jotaro") is assets.creature_token("joestar", "Jotaro")
     grid_pixels = {screen.get_at((x, y))[:3] for y in range(32) for x in range(32)}
     assert accent in grid_pixels
+
+
+# ---------------------------------------------------------------------------
+# Tooltip de criatura bajo el ratón
+# ---------------------------------------------------------------------------
+
+
+def place_uruk(session: Session):
+    """Coloca un Uruk en (0, 0) y devuelve la referencia viva."""
+    session.select_map("Prueba")
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    creature = session.state.world.creature_at(0, 0)
+    assert creature is not None
+    return creature
+
+
+def test_tooltip_shows_exact_name_and_current_health(session: Session) -> None:
+    creature = place_uruk(session)
+    creature.health = 89
+    session.state.hover_cell = (0, 0)
+
+    view = render(session.state)
+
+    assert view.tooltip == ("Uruk", "89")
+    assert view.tooltip_rect is not None
+
+
+def test_tooltip_absent_on_empty_and_object_cells(session: Session) -> None:
+    place_uruk(session)
+    # (3, 0) está vacía; (1, 1) contiene la roca del mapa de prueba.
+    for cell in ((3, 0), (1, 1)):
+        session.state.hover_cell = cell
+        view = render(session.state)
+        assert view.tooltip is None
+        assert view.tooltip_rect is None
+
+
+def test_hover_highlight_still_marks_empty_cell(session: Session) -> None:
+    session.select_map("Prueba")
+    screen = pygame.Surface((640, 400))
+    view = View(Assets())
+    session.state.hover_cell = None
+    view.render(screen, session.state)
+    plain = screen.get_at((16, 16))[:3]
+
+    session.state.hover_cell = (0, 0)
+    view.render(screen, session.state)
+    assert screen.get_at((16, 16))[:3] != plain
+
+
+def test_tooltip_not_shown_for_ghost_of_dead_creature(session: Session) -> None:
+    from instinct.ui.state import VisualEvent
+
+    creature = place_uruk(session)
+    x, y = creature.x, creature.y
+    session.state.world.remove_creature(x, y)
+    session.state.ghosts = [
+        VisualEvent(
+            kind="death",
+            tick=session.state.tick,
+            x=x,
+            y=y,
+            name=creature.name,
+            faction=creature.faction,
+        )
+    ]
+    session.state.hover_cell = (x, y)
+
+    view = render(session.state)
+
+    assert view.tooltip is None
+    assert view.tooltip_rect is None
+
+
+def test_tooltip_appears_in_placement_and_while_paused(session: Session) -> None:
+    place_uruk(session)
+    state = session.state
+    state.hover_cell = (0, 0)
+
+    assert render(state).tooltip == ("Uruk", "80")
+
+    session.start()
+    session.toggle_pause()
+    assert state.paused is True
+    tick = state.tick
+    assert render(state).tooltip == ("Uruk", "80")
+    assert state.tick == tick
+
+
+def test_tooltip_is_clamped_to_grid_near_edges(session: Session) -> None:
+    place_uruk(session)
+    session.cell(3, 2)
+    state = session.state
+    state.hover_cell = (3, 2)
+    state.camera_x = 212
+    state.camera_y = 96
+    size = (640, 400)
+    grid = pygame.Rect(0, 0, size[0] - PANEL_WIDTH, size[1] - LOG_HEIGHT - STATUS_BAR_HEIGHT)
+
+    screen = pygame.Surface(size)
+    view = View(Assets())
+    view.render(screen, state)
+
+    rect = view.tooltip_rect
+    assert rect is not None
+    assert grid.contains(rect)
+    assert rect.right <= size[0] - PANEL_WIDTH
+    assert rect.bottom <= size[1] - STATUS_BAR_HEIGHT
+    assert screen.get_at((rect.left + 1, rect.top + 1))[:3] == COLORS["panel_bg"]

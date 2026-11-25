@@ -168,6 +168,18 @@ def test_wheel_zooms_with_clamp(tmp_path) -> None:
     assert state.tile_size == 16
 
 
+def test_wheel_zoom_drops_stale_hover(tmp_path) -> None:
+    state = make_state(tmp_path)
+    controls = Controls(state)
+    hotspots = {"grid": pygame.Rect(0, 0, 400, 400)}
+    controls.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(33, 65)), hotspots)
+    assert state.hover_cell == (1, 2)
+
+    controls.handle(pygame.event.Event(pygame.MOUSEWHEEL, y=1), {})
+
+    assert state.hover_cell is None
+
+
 def test_seed_field_edits_and_repeats(tmp_path) -> None:
     state = make_state(tmp_path)
     controls = Controls(state)

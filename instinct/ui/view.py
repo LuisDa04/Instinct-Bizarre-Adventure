@@ -38,6 +38,12 @@ from .visual_events import strongest_event, visual_state
 
 PANEL_ICON_SIZE = 28
 
+# Tooltip de criatura bajo el ratón: margen interior, salto entre líneas y
+# separación respecto a la celda señalada.
+TOOLTIP_PADDING = 4
+TOOLTIP_GAP = 2
+TOOLTIP_OFFSET = 4
+
 PHASE_LABELS = {
     PHASE_NO_MAPS: "Sin mapas",
     PHASE_MAP_SELECT: "Elección de mapa",
@@ -60,6 +66,10 @@ class View:
         self.hotspots: dict[str, pygame.Rect] = {}
         self._previews: dict[str, pygame.Surface] = {}
         self._panel_icons: dict[tuple[str, str, int], pygame.Surface] = {}
+        # Salida del último frame: texto y rect del cartelito de la criatura
+        # señalada, o None cuando no hay nada que mostrar.
+        self.tooltip: tuple[str, str] | None = None
+        self.tooltip_rect: pygame.Rect | None = None
 
     # ------------------------------------------------------------------
     # Frame completo
@@ -91,6 +101,8 @@ class View:
 
         status = pygame.Rect(0, height - STATUS_BAR_HEIGHT, width, STATUS_BAR_HEIGHT)
         self._render_status(screen, status, state)
+        # Último de todo: el cartelito no debe quedar tapado por panel ni barra.
+        self._render_tooltip(screen, grid, state)
 
     # ------------------------------------------------------------------
     # Rejilla
@@ -423,6 +435,54 @@ class View:
             parts.append(f"({state.hover_cell[0]}, {state.hover_cell[1]})")
         text = self.assets.font_ui.render("  |  ".join(parts), True, COLORS["text_dim"])
         screen.blit(text, (rect.x + 12, rect.y + 5))
+
+    def _render_tooltip(
+        self, screen: pygame.Surface, grid: pygame.Rect, state: UIState
+    ) -> None:
+        """Dibuja nombre y vida de la criatura señalada, junto a su celda.
+
+        Solo se muestra sobre una criatura viva: una casilla vacía, un objeto
+        o un ghost no producen cartelito. El rect se recorta a la rejilla para
+        no invadir el panel lateral ni la barra de estado.
+        """
+        self.tooltip = None
+        self.tooltip_rect = None
+        world = state.world
+        if "grid" not in self.hotspots or world is None or state.hover_cell is None:
+            return
+        cell_x, cell_y = state.hover_cell
+        creature = world.creature_at(cell_x, cell_y)
+        if creature is None:
+            return
+        text = (creature.name, str(creature.health))
+        name = self.assets.font_ui.render(text[0], True, COLORS["text"])
+        health = self.assets.font_ui.render(text[1], True, COLORS["text"])
+        width = max(name.get_width(), health.get_width()) + TOOLTIP_PADDING * 2
+        height = name.get_height() + health.get_height() + TOOLTIP_GAP + TOOLTIP_PADDING * 2
+
+        tile = state.tile_size
+        cell = pygame.Rect(
+            grid.x + state.camera_x + cell_x * tile,
+            grid.y + state.camera_y + cell_y * tile,
+            tile,
+            tile,
+        )
+        rect = pygame.Rect(cell.right + TOOLTIP_OFFSET, cell.top, width, height)
+        rect.left = max(grid.left, min(rect.left, grid.right - width))
+        rect.top = max(grid.top, min(rect.top, grid.bottom - height))
+
+        pygame.draw.rect(screen, COLORS["panel_bg"], rect)
+        pygame.draw.rect(screen, COLORS["panel_border"], rect, 1)
+        screen.blit(name, (rect.left + TOOLTIP_PADDING, rect.top + TOOLTIP_PADDING))
+        screen.blit(
+            health,
+            (
+                rect.left + TOOLTIP_PADDING,
+                rect.top + TOOLTIP_PADDING + name.get_height() + TOOLTIP_GAP,
+            ),
+        )
+        self.tooltip = text
+        self.tooltip_rect = rect
 
     # ------------------------------------------------------------------
     # Helpers de dibujo
