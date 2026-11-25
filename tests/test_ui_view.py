@@ -15,6 +15,7 @@ import pygame  # noqa: E402
 from instinct.ui.assets import Assets  # noqa: E402
 from instinct.ui.constants import (  # noqa: E402
     COLORS,
+    FACTION_COLORS,
     HEALTH_BAR_BACKGROUND,
     HEALTH_BAR_BOTTOM_MARGIN,
     HEALTH_BAR_FULL,
@@ -22,6 +23,9 @@ from instinct.ui.constants import (  # noqa: E402
     HEALTH_BAR_INSET,
     MAX_TILE_SIZE,
     MIN_TILE_SIZE,
+    PANEL_WIDTH,
+    PHASE_PLACEMENT,
+    STATUS_BAR_HEIGHT,
 )
 from instinct.ui.session import Session  # noqa: E402
 from instinct.ui.view import View  # noqa: E402
@@ -189,3 +193,91 @@ def test_render_grid_at_zoom_limits(session: Session) -> None:
         session.state.tile_size = size
         view = render(session.state)
         assert "grid" in view.hotspots
+
+
+def test_species_panel_reuses_the_creature_silhouette(session: Session) -> None:
+    session.select_map("Prueba")
+    assets = Assets(tile_size=32)
+    view = View(assets)
+    screen = pygame.Surface((1280, 800))
+    view.render(screen, session.state)
+
+    assert session.state.loaded is not None
+    for name in ("Uruk", "Hunter"):
+        faction = session.state.loaded.creatures[name].faction
+        assert view._species_icon(session.state, name) is assets.creature_token(faction, name)
+
+
+def test_species_panel_icon_fits_its_row_at_max_zoom() -> None:
+    from types import SimpleNamespace
+
+    from instinct.ui.state import UIState
+
+    state = UIState()
+    state.phase = PHASE_PLACEMENT
+    state.tile_size = MAX_TILE_SIZE
+    state.loaded = SimpleNamespace(
+        creatures={"Jotaro": SimpleNamespace(faction="dio")},
+        maps={},
+    )
+
+    assets = Assets(tile_size=MAX_TILE_SIZE)
+    view = View(assets)
+    screen = pygame.Surface((1280, 800))
+    view.render(screen, state)
+
+    item = view.hotspots["species:Jotaro"]
+    panel = pygame.Rect(screen.get_width() - PANEL_WIDTH, 0, PANEL_WIDTH, screen.get_height() - STATUS_BAR_HEIGHT)
+    icon = view._panel_icon(state, "Jotaro")
+    assert icon.get_size() == (28, 28)
+
+    accent = FACTION_COLORS["dio"]
+    accent_pixels = [
+        (x, y)
+        for y in range(panel.top, panel.bottom)
+        for x in range(panel.left, panel.right)
+        if screen.get_at((x, y))[:3] == accent
+    ]
+    assert accent_pixels
+    assert all(
+        item.left <= x < item.right and item.top <= y < item.bottom
+        for x, y in accent_pixels
+    )
+
+
+def test_panel_prefers_exact_catalog_key_over_casefold_match() -> None:
+    from types import SimpleNamespace
+
+    from instinct.ui.state import UIState
+
+    state = UIState()
+    state.phase = PHASE_PLACEMENT
+    state.tile_size = 32
+    state.loaded = SimpleNamespace(
+        creatures={
+            "Jotaro": SimpleNamespace(faction="joestar"),
+            "JOTARO": SimpleNamespace(faction="dio"),
+        },
+        maps={},
+    )
+    grid_creature = SimpleNamespace(name="JOTARO", faction="dio", health=100)
+    state.world = SimpleNamespace(
+        width=1,
+        height=1,
+        terrain_at=lambda x, y: None,
+        object_at=lambda x, y: None,
+        creature_at=lambda x, y: grid_creature if (x, y) == (0, 0) else None,
+        creatures=lambda: iter([grid_creature]),
+    )
+
+    assets = Assets(tile_size=32)
+    view = View(assets)
+    screen = pygame.Surface((1280, 800))
+    view.render(screen, state)
+
+    accent = FACTION_COLORS["dio"]
+    grid_token = assets.creature_token(grid_creature.faction, grid_creature.name)
+    assert view._species_icon(state, "JOTARO") is grid_token
+    assert view._species_icon(state, "Jotaro") is assets.creature_token("joestar", "Jotaro")
+    grid_pixels = {screen.get_at((x, y))[:3] for y in range(32) for x in range(32)}
+    assert accent in grid_pixels

@@ -57,6 +57,14 @@ HEALTH_BAR_BACKGROUND = (30, 30, 40)
 HEALTH_BAR_GOOD_RATIO = 0.5
 HEALTH_BAR_WARNING_RATIO = 0.25
 
+# Pips de veteranía (S3): marcas cuadradas en la esquina superior derecha.
+VETERANCY_PIP_COLOR = (255, 200, 0)
+VETERANCY_PIP_SIZE = 3
+VETERANCY_PIP_INSET = 2
+VETERANCY_PIP_GAP = 1
+VETERANCY_MID_RATIO = 0.25
+VETERANCY_OLD_RATIO = 0.75
+
 # Un color por facción para distinguir criaturas de un vistazo.
 FACTION_COLORS: dict[str, tuple[int, int, int]] = {
     "joestar": (0, 200, 255),
@@ -85,6 +93,19 @@ GRASS_TERRAINS = frozenset({"grass", "morioh"})
 COBBLESTONE_TERRAINS = frozenset({"adoquin"})
 TERRAIN_ART = GRASS_TERRAINS | COBBLESTONE_TERRAINS
 OBJECT_ART = frozenset({"steamroller", "knives"})
+
+# Colores de detalle visual en rejilla y objetos
+TERRAIN_CHAR_COLOR = (235, 235, 235)
+OBJECT_CHAR_COLOR = (20, 20, 25)
+CREATURE_CHAR_COLOR = (15, 15, 20)
+BUTTON_ACTIVE_TEXT = (10, 10, 15)
+STEAMROLLER_METAL = (150, 150, 160)
+KNIFE_HANDLE = (90, 70, 50)
+OBJECT_SHADOW_COLOR = (0, 0, 0, 70)
+OBJECT_CRACK_COLOR = (20, 20, 20)
+OBJECT_DEPLETED_THRESHOLD = 0.25
+OBJECT_DEPLETED_DARKEN = 40
+TRANSPARENT = (0, 0, 0, 0)
 
 # Tema del editor de código (usado por InstinctHighlighter)
 EDITOR_THEME: dict[str, tuple[int, int, int]] = {

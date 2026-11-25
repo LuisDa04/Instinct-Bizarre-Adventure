@@ -3,8 +3,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from instinct.sim.controller import SimulationController
+from instinct.sim.engine import TickReport
 from instinct.ui.session import Session
+from instinct.ui.visual_events import visual_state
 
 GRASS = "terrain Grass\nchar .\nresource_max 100\nregen 2\n"
 ROCK = "object Rock\nchar #\nresource_max 100\n"
@@ -31,6 +35,14 @@ start:
     attack(1, 0, 10)
     goto start
 """
+
+
+def _waiting_program(name: str, turns: int) -> str:
+    """Programa con `wait(n)`: los turnos saltados son los siguientes al primero."""
+    return (
+        f"creature {name}\nfaction joestar\nhealth 300\nvision 3\nlifespan 400\n\n"
+        f"start:\n    wait({turns})\n    goto start\n"
+    )
 
 
 def build_content(tmp_path: Path) -> Path:
@@ -334,3 +346,135 @@ def test_repeat_seed_with_garbage_input_keeps_seed(tmp_path) -> None:
     session.state.seed_input = "siete"
     session.repeat_seed()
     assert session.state.seed == 7
+
+
+def test_events_appear_live_two_ticks_and_disappear(tmp_path) -> None:
+    """S3.6: el desgaste basal genera `hurt` que caduca por tick, no por reloj."""
+    session = make_session(tmp_path)
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    session.start()
+
+    session.step_once()
+    first = [event.tick for event in session.state.ghosts]
+    assert first and set(first) == {1}
+
+    session.step_once()
+    assert 1 in [event.tick for event in session.state.ghosts]
+    assert 2 in [event.tick for event in session.state.ghosts]
+
+    session.step_once()
+    remaining = [event.tick for event in session.state.ghosts]
+    assert 1 not in remaining
+    assert 3 in remaining
+
+
+def test_step_once_consumes_the_tick_report(tmp_path, monkeypatch) -> None:
+    """S3.2: el TickReport devuelto por engine.step llega al adaptador."""
+    session = make_session(tmp_path)
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    session.start()
+
+    original = session.state.engine.step
+
+    def stepped() -> TickReport:
+        report = original()
+        return TickReport(
+            tick=report.tick + 50,
+            deaths=report.deaths,
+            births=report.births,
+            order=report.order,
+        )
+
+    monkeypatch.setattr(session.state.engine, "step", stepped)
+    session.step_once()
+
+    assert session.state.tick == session.state.engine.tick
+    assert session.state.ghosts
+    assert all(event.tick == session.state.engine.tick + 50 for event in session.state.ghosts)
+
+
+def test_pause_does_not_advance_event_lifecycle(tmp_path) -> None:
+    session = make_session(tmp_path)
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    session.start()
+    session.step_once()
+    snapshot = list(session.state.ghosts)
+
+    session.toggle_pause()
+    assert session.state.paused is True
+    for _ in range(10):
+        session.state.engine.step()
+    assert session.state.ghosts == snapshot
+    assert session.state.tick == 1
+
+
+def test_reset_and_repeat_clear_ghosts(tmp_path) -> None:
+    session = make_session(tmp_path)
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    session.start()
+    session.step_once()
+    assert session.state.ghosts
+
+    session.reset()
+    assert session.state.ghosts == []
+
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    session.start()
+    session.step_once()
+    session.state.seed_input = "42"
+    session.repeat_seed()
+    assert session.state.ghosts == []
+
+
+def test_pull_logs_returns_only_the_new_messages(tmp_path) -> None:
+    session = make_session(tmp_path)
+    session.pick_species("Uruk")
+    session.cell(0, 0)
+    session.start()
+    assert session._pull_logs() == []
+    session._controller.logs.append("Uruk ruge: menacing")
+    assert session._pull_logs() == ["Uruk ruge: menacing"]
+    assert session._pull_logs() == []
+
+
+@pytest.mark.parametrize(("turns", "skipped"), ((2, (2,)), (3, (2, 3))))
+def test_wait_state_is_visible_on_skipped_turns(
+    tmp_path, turns: int, skipped: tuple[int, ...]
+) -> None:
+    """BLOQUEANTE: `wait_remaining` se decrementa dentro de `engine.step()`.
+
+    La señal debe capturarse antes del paso; en el turno saltado el valor
+    leído después del step ya es 0 (o uno menos), así que mirarlo solo
+    después hacía inalcanzable el estado `wait` en simulación real.
+    """
+    base = build_content(tmp_path)
+    (base / "creatures" / "waiter.ins").write_text(
+        _waiting_program("Waiter", turns), encoding="utf-8"
+    )
+    session = Session(base, seed=42)
+    session.load()
+    session.select_map("Prueba")
+    session.pick_species("Waiter")
+    session.cell(0, 0)
+    session.start()
+
+    observed = {}
+    for _ in range(max(skipped) + 1):
+        wait_before = session.state.world.creature_at(0, 0).wait_remaining
+        session.step_once()
+        creature = session.state.world.creature_at(0, 0)
+        observed[session.state.tick] = (
+            wait_before,
+            creature.wait_remaining,
+            visual_state(session.state.ghosts, session.state.tick, 0, 0, creature),
+        )
+
+    for tick in skipped:
+        wait_before, wait_after, state = observed[tick]
+        assert wait_before > 0 and wait_after < wait_before
+        assert state == "wait"
