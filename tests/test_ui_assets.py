@@ -139,3 +139,26 @@ def test_creature_token_is_transparent_and_cached() -> None:
     first = assets.creature_token("joestar")
     assert assets.creature_token("Joestar") is first
     assert first.get_at((0, 0)).a == 0
+
+
+def test_creature_token_corners_are_transparent_at_every_zoom() -> None:
+    for size in (16, 32, 64):
+        token = Assets(tile_size=size).creature_token("joestar", "Jotaro")
+        assert token.get_size() == (size, size)
+        for x, y in ((0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)):
+            assert token.get_at((x, y)).a == 0
+
+
+def test_creature_token_cache_keys_species_faction_state_frame_and_zoom() -> None:
+    assets = Assets(tile_size=32)
+    first = assets.creature_token("joestar", "Jotaro")
+    assert assets.creature_token("joestar", "jotaro") is first
+    assert assets.creature_token("joestar", "Joseph") is not first
+    assert assets.creature_token("dio", "Jotaro") is not first
+    assert assets.creature_token("joestar", "Jotaro", state="hurt") is not first
+    assert assets.creature_token("joestar", "Jotaro", frame=1) is not first
+
+    assets.ensure_tile_size(64)
+    resized = assets.creature_token("joestar", "Jotaro")
+    assert resized is not first
+    assert resized.get_size() == (64, 64)

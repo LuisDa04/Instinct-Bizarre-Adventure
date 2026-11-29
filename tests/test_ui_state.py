@@ -1,12 +1,16 @@
 """Pruebas del estado de la interfaz: fases, velocidad y listas de contenido."""
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+
+import pytest
+
 from instinct.sim.controller import SimulationController
 from instinct.ui.constants import (
     PHASE_NO_MAPS,
     PHASE_PLACEMENT,
 )
-from instinct.ui.state import UIState
+from instinct.ui.state import UIState, VisualEvent
 
 
 def test_defaults() -> None:
@@ -37,3 +41,11 @@ def test_in_simulation_only_in_that_phase() -> None:
     assert not state.in_simulation()
     state.phase = "simulation"
     assert state.in_simulation()
+
+
+def test_visual_event_is_immutable_and_state_starts_without_ghosts() -> None:
+    """S3.1: el evento es inmutable y la pila de cues empieza vacía."""
+    event = VisualEvent("impact", tick=3, x=1, y=2, ttl=2)
+    with pytest.raises(FrozenInstanceError):
+        event.tick = 4
+    assert UIState().ghosts == []

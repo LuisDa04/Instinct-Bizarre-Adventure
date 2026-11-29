@@ -16,6 +16,32 @@ from .constants import (
 )
 
 
+@dataclass(frozen=True)
+class VisualEvent:
+    """Cue visual efímero, fechado por tick y nunca por reloj real.
+
+    ``kind`` es el estado de dibujo que produce (`impact`, `hurt`, `spark`,
+    `roar`, `ictus`, `death`). ``ttl`` cuenta ticks de vida: aparece en
+    ``tick`` y desaparece cuando ``state.tick - tick >= ttl``. Se guarda la
+    referencia de especie/facción y la veteranía final porque el motor
+    retira al muerto del mundo sin limpiar su objeto.
+
+    Puerta C: el impacto es compartido. `attack` y `consume` no escriben
+    log y solo se manifiestan como pérdida extra de salud, así que este
+    evento no distingue entre ellos ni identifica al agresor.
+    """
+
+    kind: str
+    tick: int
+    x: int
+    y: int
+    ttl: int = 2
+    name: str = ""
+    faction: str = ""
+    age: int = 0
+    lifespan: int = 0
+
+
 @dataclass
 class UIState:
     """Reúne lo lógico (fase, mundo, mensajes) y lo visual (cámara, hover).
@@ -51,6 +77,9 @@ class UIState:
 
     # Registro de la sesión: mensajes de colocación y del motor
     messages: list[str] = field(default_factory=list)
+
+    # Cues visuales efímeros derivados del último tick (S3)
+    ghosts: list[VisualEvent] = field(default_factory=list)
 
     # Cámara y rejilla
     camera_x: int = 0

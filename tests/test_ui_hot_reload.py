@@ -1,9 +1,28 @@
 """Pruebas del hot-reload de criaturas en la sesión."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from instinct.ui.session import ReloadResult, Session
+import pytest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+pytest.importorskip("pygame")
+
+import pygame  # noqa: E402
+
+from instinct.ui.assets import Assets  # noqa: E402
+from instinct.ui.constants import FACTION_COLORS  # noqa: E402
+from instinct.ui.session import ReloadResult, Session  # noqa: E402
+from instinct.ui.view import View  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _pygame_ready():
+    pygame.init()
+    yield
+    pygame.quit()
 
 
 GRASS = "terrain Grass\nchar .\nresource_max 100\nregen 2\n"
@@ -51,6 +70,28 @@ lifespan 500
 
 start:
     wait(2)
+    goto start
+"""
+JOTARO_JOESTAR = """\
+creature Jotaro
+faction joestar
+health 100
+vision 6
+lifespan 400
+
+start:
+    wait(1)
+    goto start
+"""
+JOTARO_DIO = """\
+creature Jotaro
+faction dio
+health 100
+vision 6
+lifespan 400
+
+start:
+    wait(1)
     goto start
 """
 RENAME_MESSAGE = "la cabecera declara 'Orc' pero se esperaba 'Uruk'; recarga cancelada"
@@ -299,3 +340,31 @@ def test_reload_from_source_compiles_once(tmp_path: Path, monkeypatch) -> None:
     result = session.reload_from_source(URUK_V2)
     assert result.ok is True
     assert len(calls) == 1
+
+
+def test_hot_reload_changes_the_species_accent_in_render(tmp_path: Path) -> None:
+    base = build_content(tmp_path)
+    (base / "creatures" / "jotaro.ins").write_text(JOTARO_JOESTAR, encoding="utf-8")
+    session = Session(base, seed=42)
+    assert session.load() is True
+    session.select_map("Prueba")
+    session.pick_species("Jotaro")
+    session.cell(0, 0)
+    session.start()
+
+    screen = pygame.Surface((640, 400))
+    assets = Assets(tile_size=32)
+    view = View(assets)
+    view.render(screen, session.state)
+    before = {screen.get_at((x, y))[:3] for x in range(32) for y in range(32)}
+    assert FACTION_COLORS["joestar"] in before
+    assert FACTION_COLORS["dio"] not in before
+
+    result = session.reload_from_source(JOTARO_DIO, expected_name="Jotaro")
+    assert result.ok is True
+
+    screen.fill((0, 0, 0))
+    view.render(screen, session.state)
+    after = {screen.get_at((x, y))[:3] for x in range(32) for y in range(32)}
+    assert FACTION_COLORS["dio"] in after
+    assert FACTION_COLORS["joestar"] not in after

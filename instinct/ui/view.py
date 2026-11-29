@@ -5,8 +5,10 @@ import pygame
 
 from .assets import Assets
 from .constants import (
+    BUTTON_ACTIVE_TEXT,
     CHAR_HIDE_ZOOM,
     COLORS,
+    CREATURE_CHAR_COLOR,
     HEALTH_BAR_BACKGROUND,
     HEALTH_BAR_BOTTOM_MARGIN,
     HEALTH_BAR_FULL,
@@ -15,13 +17,26 @@ from .constants import (
     HEALTH_BAR_INSET,
     HEALTH_BAR_WARNING_RATIO,
     LOG_HEIGHT,
+    OBJECT_CHAR_COLOR,
     PANEL_WIDTH,
     PHASE_MAP_SELECT,
     PHASE_NO_MAPS,
     PHASE_PLACEMENT,
     STATUS_BAR_HEIGHT,
+    TERRAIN_CHAR_COLOR,
+    VETERANCY_MID_RATIO,
+    VETERANCY_OLD_RATIO,
+    VETERANCY_PIP_COLOR,
+    VETERANCY_PIP_GAP,
+    VETERANCY_PIP_INSET,
+    VETERANCY_PIP_SIZE,
 )
+from .creature_art import GENERIC_FAMILY, family_for, family_map
 from .state import UIState
+from .terrain_variants import stable_variant
+from .visual_events import strongest_event, visual_state
+
+PANEL_ICON_SIZE = 28
 
 PHASE_LABELS = {
     PHASE_NO_MAPS: "Sin mapas",
@@ -44,6 +59,7 @@ class View:
         self.assets = assets
         self.hotspots: dict[str, pygame.Rect] = {}
         self._previews: dict[str, pygame.Surface] = {}
+        self._panel_icons: dict[tuple[str, str, int], pygame.Surface] = {}
 
     # ------------------------------------------------------------------
     # Frame completo
@@ -87,6 +103,7 @@ class View:
             return
         tile_size = state.tile_size
         self.assets.ensure_tile_size(tile_size)
+        families = family_map(state.loaded.creatures) if state.loaded is not None else {}
         origin_x = rect.x + state.camera_x
         origin_y = rect.y + state.camera_y
         start_x = max(0, -origin_x // tile_size)
@@ -100,25 +117,53 @@ class View:
                 cell = pygame.Rect(origin_x + x * tile_size, origin_y + y * tile_size, tile_size, tile_size)
                 terrain = world.terrain_at(x, y)
                 if terrain is not None:
-                    screen.blit(self.assets.terrain_tile(terrain.name, (x + y) % 4), cell)
+                    screen.blit(
+                        self.assets.terrain_tile(
+                            terrain.name, stable_variant(state.seed, x, y, terrain.name)
+                        ),
+                        cell,
+                    )
                     if terrain.char != " " and (
                         tile_size < CHAR_HIDE_ZOOM
                         or not self.assets.has_terrain_art(terrain.name)
                     ):
-                        self._blit_char(screen, cell, terrain.char, (235, 235, 235))
+                        self._blit_char(screen, cell, terrain.char, TERRAIN_CHAR_COLOR)
                 obj = world.object_at(x, y)
                 if obj is not None:
-                    screen.blit(self.assets.object_tile(obj.name), cell)
+                    screen.blit(self.assets.object_tile(obj.name, obj.reserve, obj.resource_max), cell)
                     if (
                         tile_size < CHAR_HIDE_ZOOM
                         or not self.assets.has_object_art(obj.name)
                     ):
-                        self._blit_char(screen, cell, obj.char, (20, 20, 25))
+                        self._blit_char(screen, cell, obj.char, OBJECT_CHAR_COLOR)
                 creature = world.creature_at(x, y)
-                if creature is not None:
-                    screen.blit(self.assets.creature_token(creature.faction), cell)
-                    self._blit_char(screen, cell, creature.name[0].upper(), (15, 15, 20))
-                    self._draw_health_bar(screen, cell, creature.health)
+                ghost = strongest_event(state.ghosts, state.tick, x, y, creature)
+                if creature is not None or ghost is not None:
+                    # El muerto ya no está en el mundo: su tumba usa el cue
+                    # retenido con su acento y veteranía finales.
+                    drawn = creature if creature is not None else ghost
+                    drawn_state = visual_state(state.ghosts, state.tick, x, y, creature)
+                    frame = state.tick % 2  # nunca reloj real
+                    family = families.get(drawn.name.casefold(), family_for(drawn.name))
+                    screen.blit(
+                        self.assets.creature_token(
+                            drawn.faction, drawn.name, state=drawn_state, frame=frame
+                        ),
+                        cell,
+                    )
+                    # Con menos de 24 px o sin silueta conocida, la inicial
+                    # acompaña al dibujo como fallback legible.
+                    if tile_size < CHAR_HIDE_ZOOM or family == GENERIC_FAMILY:
+                        self._blit_char(screen, cell, drawn.name[0].upper(), CREATURE_CHAR_COLOR)
+                    if creature is not None:
+                        self._draw_health_bar(screen, cell, creature.health)
+                    self._draw_veterancy_pips(
+                        screen,
+                        cell,
+                        self._veterancy_pips(
+                            getattr(drawn, "age", 0), getattr(drawn, "lifespan", 0)
+                        ),
+                    )
                 pygame.draw.rect(screen, COLORS["grid_line"], cell, 1)
                 if state.hover_cell == (x, y):
                     screen.blit(hover, cell)
@@ -155,11 +200,84 @@ class View:
             fill = pygame.Rect(bar.x, bar.y, max(1, int(bar.width * ratio)), bar.height)
             pygame.draw.rect(screen, color, fill)
 
+    def _veterancy_pips(self, age: int, lifespan: int) -> int:
+        """Devuelve 0, 1 o 2 pips según ``age / lifespan``.
+
+        Gate B cerrado: son marcas cuadradas, sin etiquetas de nivel ni
+        de veteranía. Los límites 25% y 75% pertenecen al tramo medio.
+        """
+        if lifespan <= 0:
+            return 0
+        ratio = age / lifespan
+        if ratio < VETERANCY_MID_RATIO:
+            return 0
+        if ratio <= VETERANCY_OLD_RATIO:
+            return 1
+        return 2
+
+    def _draw_veterancy_pips(
+        self, screen: pygame.Surface, rect: pygame.Rect, count: int
+    ) -> None:
+        """Pinta hasta dos cuadrados en la esquina superior derecha."""
+        for index in range(count):
+            x = (
+                rect.right
+                - VETERANCY_PIP_INSET
+                - VETERANCY_PIP_SIZE * (index + 1)
+                - VETERANCY_PIP_GAP * index
+            )
+            y = rect.top + VETERANCY_PIP_INSET
+            pygame.draw.rect(
+                screen,
+                VETERANCY_PIP_COLOR,
+                (x, y, VETERANCY_PIP_SIZE, VETERANCY_PIP_SIZE),
+            )
+
     def _alpha_tile(self, color: tuple[int, int, int, int]) -> pygame.Surface:
         """Crea la superficie translúcida del resaltado de hover."""
         surface = pygame.Surface((self.assets.tile_size, self.assets.tile_size), pygame.SRCALPHA)
         surface.fill(color)
         return surface
+
+    def _species_entry(self, state: UIState, name: str) -> tuple[str, str]:
+        """Devuelve (clave real del catálogo, facción), primero por clave exacta.
+
+        El escaneo por casefold es solo el respaldo para nombres con otra
+        capitalización; así el panel usa la misma facción que la rejilla
+        aunque coexistan claves que solo difieren en mayúsculas.
+        """
+        if state.loaded is None:
+            return name, ""
+        creatures = state.loaded.creatures
+        program = creatures.get(name)
+        if program is not None:
+            return name, program.faction
+        for key, candidate in creatures.items():
+            if key.casefold() == name.casefold():
+                return key, candidate.faction
+        return name, ""
+
+    def _species_icon(self, state: UIState, name: str) -> pygame.Surface:
+        """Devuelve la misma silueta cacheada que se usa en la rejilla."""
+        key, faction = self._species_entry(state, name)
+        return self.assets.creature_token(faction, key)
+
+    def _panel_icon(self, state: UIState, name: str) -> pygame.Surface:
+        """Devuelve una copia de 28 px de la silueta, cacheada por especie y facción.
+
+        La ficha de rejilla puede medir hasta 64 px; esta versión cabe en
+        la fila de 30 px del panel sin importar el zoom. Se escala con
+        vecino más cercano para conservar el color exacto de la facción.
+        """
+        key, faction = self._species_entry(state, name)
+        cache_key = (key.casefold(), faction, self.assets.tile_size)
+        icon = self._panel_icons.get(cache_key)
+        if icon is None:
+            icon = pygame.transform.scale(
+                self._species_icon(state, name), (PANEL_ICON_SIZE, PANEL_ICON_SIZE)
+            )
+            self._panel_icons[cache_key] = icon
+        return icon
 
     # ------------------------------------------------------------------
     # Panel contextual
@@ -201,9 +319,13 @@ class View:
                 active = state.placement_species == name
                 bg = COLORS["accent"] if active else COLORS["panel_border"]
                 pygame.draw.rect(screen, bg, item, border_radius=6)
-                color = (10, 10, 15) if active else COLORS["text"]
+                color = BUTTON_ACTIVE_TEXT if active else COLORS["text"]
                 text = self.assets.font_ui.render(name, True, color)
                 screen.blit(text, (item.x + 10, item.y + 7))
+                screen.blit(
+                    self._panel_icon(state, name),
+                    (item.right - PANEL_ICON_SIZE - 6, item.y + 1),
+                )
                 self.hotspots[f"species:{name}"] = item
                 y += 36
             y += 10
@@ -348,7 +470,9 @@ class View:
                 cell = game_map.cells[y][x]
                 color = self.assets.terrain_color(cell.terrain.name)
                 if cell.object is not None:
-                    color = self.assets.object_color(cell.object.name)
+                    color = self.assets.object_display_color(
+                        cell.object.name, cell.object.reserve, cell.object.resource_max
+                    )
                 pygame.draw.rect(
                     surface,
                     color,

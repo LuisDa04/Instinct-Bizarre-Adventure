@@ -3,18 +3,26 @@ from __future__ import annotations
 
 import pygame
 
+from .creature_art import draw_silhouette, family_for
 from .constants import (
     BASE_TILE_SIZE,
     COBBLESTONE_TERRAINS,
     FACTION_COLORS,
     FACTION_DEFAULT,
     GRASS_TERRAINS,
+    KNIFE_HANDLE,
     OBJECT_ART,
     OBJECT_COLORS,
+    OBJECT_CRACK_COLOR,
     OBJECT_DEFAULT,
+    OBJECT_DEPLETED_DARKEN,
+    OBJECT_DEPLETED_THRESHOLD,
+    OBJECT_SHADOW_COLOR,
+    STEAMROLLER_METAL,
     TERRAIN_ART,
     TERRAIN_COLORS,
     TERRAIN_DEFAULT,
+    TRANSPARENT,
 )
 
 
@@ -45,8 +53,8 @@ class Assets:
         self.tile_size = tile_size
         self._tiles: dict[tuple[int, int, int], pygame.Surface] = {}
         self._terrain_tiles: dict[tuple[str, int], pygame.Surface] = {}
-        self._object_tiles: dict[str, pygame.Surface] = {}
-        self._creature_tokens: dict[str, pygame.Surface] = {}
+        self._object_tiles: dict[tuple[str, bool], pygame.Surface] = {}
+        self._creature_tokens: dict[tuple[str, str, str, int, int], pygame.Surface] = {}
         self._build_fonts()
 
     def _build_fonts(self) -> None:
@@ -104,11 +112,10 @@ class Assets:
         return name.lower() in OBJECT_ART
 
     def terrain_tile(self, name: str, variant: int = 0) -> pygame.Surface:
-        """Devuelve la casilla del terreno con relieve y patrón, cacheada.
+        """Devuelve la casilla del terreno con su patrón, cacheada.
 
         Args:
-            name: Nombre del terreno; el desconocido queda en color plano
-                con el mismo relieve.
+            name: Nombre del terreno; el desconocido queda en color plano.
             variant: 0-3; desplaza el patrón para que celdas vecinas no
                 repitan exactamente las mismas motas.
         """
@@ -120,7 +127,7 @@ class Assets:
         return surface
 
     def _build_terrain_tile(self, name: str, variant: int) -> pygame.Surface:
-        """Construye la casilla: color base, patrón según el nombre y relieve."""
+        """Construye la casilla: color base y patrón según el nombre."""
         size = self.tile_size
         base = self.terrain_color(name)
         surface = pygame.Surface((size, size))
@@ -130,7 +137,6 @@ class Assets:
             self._draw_grass(surface, base, variant)
         elif lowered in COBBLESTONE_TERRAINS:
             self._draw_cobblestone(surface, base)
-        self._draw_bevel(surface, base)
         return surface
 
     def _draw_grass(
@@ -179,41 +185,62 @@ class Assets:
                 pygame.draw.rect(surface, grout, outer, border_radius=radius)
                 pygame.draw.rect(surface, stone, inner, border_radius=radius)
 
-    def _draw_bevel(self, surface: pygame.Surface, base: tuple[int, int, int]) -> None:
-        """Añade luz arriba-izquierda y sombra abajo-derecha para dar relieve."""
-        size = self.tile_size
-        light = _lighten(base, 28)
-        dark = _darken(base, 35)
-        edge = max(1, size // 16)
-        pygame.draw.rect(surface, light, (0, 0, size, edge))
-        pygame.draw.rect(surface, light, (0, 0, edge, size))
-        pygame.draw.rect(surface, dark, (0, size - edge, size, edge))
-        pygame.draw.rect(surface, dark, (size - edge, 0, edge, size))
+    def _draw_bevel(self, surface: pygame.Surface) -> None:
+        """Añade una sombra proyectada de 1-2 px al icono del objeto."""
+        offset = 1 if self.tile_size <= 24 else 2
+        mask = pygame.mask.from_surface(surface)
+        shadow = mask.to_surface(setcolor=OBJECT_SHADOW_COLOR, unsetcolor=TRANSPARENT)
+        icon = surface.copy()
+        surface.fill(TRANSPARENT)
+        surface.blit(shadow, (offset, offset))
+        surface.blit(icon, (0, 0))
 
-    def object_tile(self, name: str) -> pygame.Surface:
+    def object_is_depleted(self, reserve: int | None, resource_max: int | None) -> bool:
+        """Indica si un objeto está agotado (<25% de su reserva máxima)."""
+        if reserve is None or resource_max is None or resource_max <= 0:
+            return False
+        return reserve / resource_max < OBJECT_DEPLETED_THRESHOLD
+
+    def object_display_color(
+        self, name: str, reserve: int | None = None, resource_max: int | None = None
+    ) -> tuple[int, int, int]:
+        """Devuelve el color del objeto, oscurecido si está agotado."""
+        color = self.object_color(name)
+        if self.object_is_depleted(reserve, resource_max):
+            return _darken(color, OBJECT_DEPLETED_DARKEN)
+        return color
+
+    def object_tile(
+        self,
+        name: str,
+        reserve: int | None = None,
+        resource_max: int | None = None,
+    ) -> pygame.Surface:
         """Devuelve el icono del objeto sobre fondo transparente, cacheado.
 
         El icono se dibuja encima de la casilla del terreno; los nombres
         desconocidos quedan como un rombo del color base con contorno.
+        Los objetos agotados (<25%) se oscurecen y muestran una raja.
         """
-        key = name.lower()
+        depleted = self.object_is_depleted(reserve, resource_max)
+        key = (name.lower(), depleted)
         surface = self._object_tiles.get(key)
         if surface is None:
-            surface = self._build_object_tile(name)
+            surface = self._build_object_tile(name, depleted=depleted)
             self._object_tiles[key] = surface
         return surface
 
-    def _build_object_tile(self, name: str) -> pygame.Surface:
+    def _build_object_tile(self, name: str, *, depleted: bool = False) -> pygame.Surface:
         """Construye el icono del objeto con el tamaño de celda actual."""
         size = self.tile_size
         surface = pygame.Surface((size, size), pygame.SRCALPHA)
         lowered = name.lower()
         if lowered == "steamroller":
-            self._draw_steamroller(surface)
+            self._draw_steamroller(surface, depleted=depleted)
         elif lowered == "knives":
-            self._draw_knives(surface)
+            self._draw_knives(surface, depleted=depleted)
         else:
-            color = self.object_color(name)
+            color = self.object_display_color(name, 0, 1) if depleted else self.object_color(name)
             points = [
                 (size // 2, 1),
                 (size - 1, size // 2),
@@ -222,14 +249,30 @@ class Assets:
             ]
             pygame.draw.polygon(surface, color, points)
             pygame.draw.polygon(surface, _darken(color, 50), points, 2)
+        if depleted:
+            self._draw_object_crack(surface)
+        self._draw_bevel(surface)
         return surface
 
-    def _draw_steamroller(self, surface: pygame.Surface) -> None:
+    def _draw_object_crack(self, surface: pygame.Surface) -> None:
+        """Dibuja una raja sobre un objeto agotado."""
+        size = self.tile_size
+        width = max(1, size // 16)
+        points = [
+            (int(size * 0.30), int(size * 0.25)),
+            (int(size * 0.45), int(size * 0.45)),
+            (int(size * 0.38), int(size * 0.58)),
+            (int(size * 0.55), int(size * 0.78)),
+        ]
+        pygame.draw.lines(surface, OBJECT_CRACK_COLOR, False, points, width)
+
+    def _draw_steamroller(self, surface: pygame.Surface, *, depleted: bool = False) -> None:
         """Silueta de la apisonadora: tambor metálico, cuerpo y ventanita."""
         size = self.tile_size
-        color = self.object_color("Steamroller")
+        base_color = self.object_color("Steamroller")
+        color = _darken(base_color, OBJECT_DEPLETED_DARKEN) if depleted else base_color
         dark = _darken(color, 70)
-        metal = (150, 150, 160)
+        metal = _darken(STEAMROLLER_METAL, OBJECT_DEPLETED_DARKEN) if depleted else STEAMROLLER_METAL
         drum_radius = max(3, size // 4)
         drum = (size - drum_radius - 2, size - drum_radius - 2)
         pygame.draw.circle(surface, metal, drum, drum_radius)
@@ -244,31 +287,45 @@ class Assets:
             surface, dark, (size // 2, body.bottom), (drum[0], drum[1]), max(1, size // 16)
         )
 
-    def _draw_knives(self, surface: pygame.Surface) -> None:
+    def _draw_knives(self, surface: pygame.Surface, *, depleted: bool = False) -> None:
         """Dibuja dos cuchillas plateadas cruzadas con empuñadura central."""
         size = self.tile_size
-        blade = self.object_color("Knives")
-        handle = (90, 70, 50)
+        base_blade = self.object_color("Knives")
+        blade = _darken(base_blade, OBJECT_DEPLETED_DARKEN) if depleted else base_blade
+        handle = _darken(KNIFE_HANDLE, OBJECT_DEPLETED_DARKEN) if depleted else KNIFE_HANDLE
         width = max(2, size // 8)
         pygame.draw.line(surface, blade, (3, 3), (size - 4, size - 4), width)
         pygame.draw.line(surface, blade, (size - 4, 3), (3, size - 4), width)
         pygame.draw.circle(surface, handle, (size // 2, size // 2), max(2, size // 7))
 
-    def creature_token(self, faction: str) -> pygame.Surface:
-        """Ficha circular de la facción con borde y brillo, sobre fondo transparente."""
-        key = faction.lower()
+    def creature_token(
+        self,
+        faction: str,
+        name: str | None = None,
+        *,
+        state: str = "alive",
+        frame: int = 0,
+    ) -> pygame.Surface:
+        """Devuelve la silueta de la especie con el acento de su facción.
+
+        La clave de caché es (especie, facción, estado, frame, tile_size);
+        el zoom ya se limpia en `ensure_tile_size`. Si no se da nombre se
+        usa la propia facción como especie, de modo que las llamadas
+        antiguas siguen obteniendo una ficha transparente y cacheada.
+        """
+        species = (name or faction).casefold()
+        key = (species, faction.casefold(), state, frame, self.tile_size)
         surface = self._creature_tokens.get(key)
         if surface is None:
             size = self.tile_size
             surface = pygame.Surface((size, size), pygame.SRCALPHA)
-            color = self.faction_color(faction)
-            radius = int(size * 0.42)
-            center = (size // 2, size // 2)
-            pygame.draw.circle(surface, color, center, radius)
-            pygame.draw.circle(
-                surface, _darken(color, 80), center, radius, max(2, size // 16)
+            draw_silhouette(
+                surface,
+                family_for(species),
+                species,
+                self.faction_color(faction),
+                state=state,
+                frame=frame,
             )
-            shine = (center[0] - radius // 3, center[1] - radius // 3)
-            pygame.draw.circle(surface, _lighten(color, 50), shine, max(1, radius // 4))
             self._creature_tokens[key] = surface
         return surface

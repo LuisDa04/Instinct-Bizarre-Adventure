@@ -15,6 +15,7 @@ from .constants import (
     PHASE_SIMULATION,
 )
 from .state import UIState
+from .visual_events import derive_visual_events, prune_visual_events
 
 
 @dataclass(frozen=True)
@@ -168,12 +169,39 @@ class Session:
             self.state.paused = not self.state.paused
 
     def step_once(self) -> None:
-        """Avanza un tick y recoge los mensajes nuevos del motor."""
+        """Avanza un tick, consume su informe y registra los cues visuales.
+
+        El diff por ``id()`` se hace sobre referencias vivas: el motor
+        elimina al muerto del mundo pero no limpia su objeto, así que sus
+        coordenadas y veteranía finales siguen disponibles para la tumba.
+        Nada de esto modifica ``engine.step()``.
+        """
         if not self.state.in_simulation() or self.state.engine is None:
             return
-        self.state.engine.step()
+        world = self.state.world
+        assert world is not None
+        before = {id(creature): creature for creature in world.creatures()}
+        health_before = {identifier: c.health for identifier, c in before.items()}
+        waiting_before = {
+            identifier
+            for identifier, c in before.items()
+            if c.wait_remaining > 0
+        }
+        report = self.state.engine.step()
+        after = {id(creature): creature for creature in world.creatures()}
         self.state.tick = self.state.engine.tick
-        self._pull_logs()
+        messages = self._pull_logs()
+        self.state.ghosts.extend(
+            derive_visual_events(
+                report=report,
+                before=before,
+                after=after,
+                messages=messages,
+                health_before=health_before,
+                waiting_before=waiting_before,
+            )
+        )
+        prune_visual_events(self.state.ghosts, report.tick)
 
     def set_speed(self, index: int) -> None:
         """Fija la velocidad por posición del catálogo; ignora índices fuera de rango.
@@ -199,6 +227,7 @@ class Session:
         self.state.placement_species = None
         self.state.selected_cell = None
         self.state.messages = [message]
+        self.state.ghosts = []
         self._placements = []
         self._log_cursor = 0
 
@@ -231,20 +260,23 @@ class Session:
         self.state.tick = 0
         self.state.selected_cell = None
         self.state.messages = []
+        self.state.ghosts = []
         self._log_cursor = 0
 
     # ------------------------------------------------------------------
     # Registro
     # ------------------------------------------------------------------
 
-    def _pull_logs(self) -> None:
-        """Añade al registro los mensajes del motor escritos desde la última vez."""
+    def _pull_logs(self) -> list[str]:
+        """Añade al registro los mensajes nuevos y los devuelve al adaptador."""
         logs = self._controller.logs
-        self.state.messages.extend(logs[self._log_cursor:])
+        fresh = logs[self._log_cursor:]
+        self.state.messages.extend(fresh)
         self._log_cursor = len(logs)
         if len(self.state.messages) > MAX_LOG_LINES:
             extra = len(self.state.messages) - MAX_LOG_LINES
             del self.state.messages[:extra]
+        return list(fresh)
 
     def _seed_from_input(self) -> int:
         """Devuelve la semilla del campo si es numérica; si no, la vigente."""
