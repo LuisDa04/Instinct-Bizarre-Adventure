@@ -129,6 +129,10 @@ Controles GUI:
 
 ## 🧪 Testing
 
+> ⚠️ La carpeta `tests/` **vive solo en local** y **no está versionada**: se ignora vía `.gitignore`.
+> Un clon limpio del repositorio no incluye tests, así que los comandos de abajo solo
+> funcionan si `tests/` existe en la máquina.
+
 ```bash
 # Suite completa
 python -m pytest -q
@@ -141,7 +145,7 @@ python -m pytest tests/test_interpreter.py -v
 python -m pytest tests/test_ui_*.py -v
 ```
 
-**Cobertura**: tests por capas: scanner, parser, resolver, world, loaders,
+**Cobertura** (de la suite local, no versionada): tests por capas: scanner, parser, resolver, world, loaders,
 map_loader, creature_loader, pipeline, engine, interpreter, actions, content,
 acceptance, scaffold, layering y ui (state, session, assets, view, controls, app, editor,
 file_manager, hot_reload, linter, completer, highlighter, compiler_bridge, imports).
@@ -157,7 +161,8 @@ maps/          # *.map (nombre + filas iguales de chars)
 creatures/     # *.ins (programas Instinct)
 ```
 
-El repo incluye ejemplos JoJo en `tests/acceptance/fixtures/` para tests de aceptación.
+El repo no versiona ejemplos ni fixtures de tests: `tests/acceptance/fixtures/` solo existe
+en la copia local de `tests/` y no está en el repositorio.
 
 ---
 

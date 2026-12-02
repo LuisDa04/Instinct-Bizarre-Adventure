@@ -221,3 +221,6 @@ __marimo__/
 
 # Documentos y contexto locales (no se versionan)
 .opencode/
+
+# Suite de pruebas local (no se versiona; vive solo en la máquina del desarrollador)
+/tests/
