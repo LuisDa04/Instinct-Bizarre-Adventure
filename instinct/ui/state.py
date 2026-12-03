@@ -26,6 +26,12 @@ class VisualEvent:
     referencia de especie/facción y la veteranía final porque el motor
     retira al muerto del mundo sin limpiar su objeto.
 
+    ``creature_ref`` es la referencia viva del sujeto del cue (identidad por
+    objeto, nunca por ``id()``: Python puede reutilizar ese entero). No
+    participa en la igualdad ni en el ``repr``: el render la usa para no
+    atribuir a una criatura los cues retenidos de otra, y los tests siguen
+    comparando eventos por sus campos visibles.
+
     Puerta C: el impacto es compartido. `attack` y `consume` no escriben
     log y solo se manifiestan como pérdida extra de salud, así que este
     evento no distingue entre ellos ni identifica al agresor.
@@ -40,6 +46,9 @@ class VisualEvent:
     faction: str = ""
     age: int = 0
     lifespan: int = 0
+    creature_ref: object | None = field(
+        default=None, compare=False, repr=False
+    )
 
 
 @dataclass

@@ -47,6 +47,10 @@ _PRIORITY = {
 # comparte nombre con el estado visual.
 _DRAW_STATE = {"spark": "reproduce"}
 
+# Marcas que siguen teniendo sentido en una casilla vacía: la tumba y el
+# ictus se dibujan sobre el suelo porque ya no hay criatura que las porte.
+_TOMB_KINDS = frozenset({"death", "ictus"})
+
 
 def _cue(
     kind: str, tick: int, creature: Any, ttl: int = 2
@@ -62,6 +66,7 @@ def _cue(
         faction=creature.faction,
         age=creature.age,
         lifespan=creature.lifespan,
+        creature_ref=creature,
     )
 
 
@@ -184,14 +189,22 @@ def strongest_event(
 ) -> VisualEvent | None:
     """Devuelve el cue dominante de la casilla o None si no hay ninguno.
 
-    Si la casilla está ocupada por una criatura viva, los cues retenidos
-    de ``death``/``ictus`` no pueden describirla: una cría nacida allí en
-    el mismo tick pintaría la tumba y la veteranía de la víctima.
+    La casilla y el sujeto del cue deben coincidir. Con una criatura viva
+    solo cuentan los cues que la referencian por identidad: si en el tick
+    anterior la casilla era de otra criatura (o de la misma antes de
+    moverse), su cue retenido no puede describir a la de ahora. En una
+    casilla vacía solo quedan `death` e `ictus`, las marcas legítimas del
+    suelo; `hurt`, `impact`, `wait`, `roar` y `spark` de una criatura que
+    ya se fue dejan de pintarse y no generan copia fantasma.
     """
     candidates = active_events(events, tick, x, y)
     if creature is not None:
         candidates = [
-            event for event in candidates if event.kind not in ("death", "ictus")
+            event for event in candidates if event.creature_ref is creature
+        ]
+    else:
+        candidates = [
+            event for event in candidates if event.kind in _TOMB_KINDS
         ]
     if not candidates:
         return None
