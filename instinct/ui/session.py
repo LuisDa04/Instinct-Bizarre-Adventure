@@ -221,6 +221,7 @@ class Session:
         message = self._controller.reset()
         self.state.world = self._controller.world
         self.state.engine = self._controller.engine
+        self.state.map_name = self._controller.current_map_name
         self.state.phase = PHASE_PLACEMENT
         self.state.paused = False
         self.state.tick = 0

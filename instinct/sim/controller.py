@@ -35,6 +35,7 @@ class SimulationController:
         self.world: World | None = None
         self.engine = None
         self.logs: list[str] = []
+        self._selected_map_name: str | None = None
 
     # ------------------------------------------------------------------
     # Fase 1: carga
@@ -79,6 +80,11 @@ class SimulationController:
         assert self.loaded is not None
         return list(self.loaded.maps.keys())
 
+    @property
+    def current_map_name(self) -> str | None:
+        """Nombre del mapa que corresponde al mundo actual, si ya hay uno."""
+        return self._selected_map_name
+
     def select_map(self, name: str) -> str:
         """Selecciona el mapa, construye el mundo y arranca el motor.
 
@@ -97,6 +103,7 @@ class SimulationController:
         self.logs = []
         interpreter = Interpreter(self.world, self.engine, log=self.logs.append)
         self.engine.set_turn_runner(interpreter.run_turn)
+        self._selected_map_name = name
         return f"mapa {name!r} listo ({game_map.width}x{game_map.height}), semilla {self._seed}"
 
     # ------------------------------------------------------------------
@@ -148,14 +155,15 @@ class SimulationController:
     # ------------------------------------------------------------------
 
     def reset(self) -> str:
-        """Reconstruye el mundo del mapa actual sin criaturas.
+        """Reconstruye el mundo del mapa elegido sin criaturas.
 
         Returns:
             Mensaje confirmando el reinicio.
         """
         assert self.loaded is not None
         assert self.engine is not None
-        game_map = self._current_map()
+        game_map = self._map_for_reset()
+        self._selected_map_name = game_map.name
         self.world = build_world(game_map)
         self.engine = Engine(self.world, seed=self._seed)
         self.logs = []
@@ -163,8 +171,22 @@ class SimulationController:
         self.engine.set_turn_runner(interpreter.run_turn)
         return "reiniciado: criaturas retiradas, mundo reconstruido"
 
+    def _map_for_reset(self):
+        """Devuelve el mapa a reconstruir: el elegido si sigue cargado.
+
+        El fallback a `_current_map()` solo cubre el contenido recargado en
+        caliente cuyo nombre persistido ya no existe; en el camino normal el
+        mapa elegido siempre está presente.
+        """
+        assert self.loaded is not None
+        if self._selected_map_name is not None:
+            selected = self.loaded.maps.get(self._selected_map_name)
+            if selected is not None:
+                return selected
+        return self._current_map()
+
     def _current_map(self):
-        """Devuelve el GameMap actualmente seleccionado."""
+        """Devuelve el mapa actualmente seleccionado."""
         assert self.loaded is not None and self.engine is not None
         for game_map in self.loaded.maps.values():
             if game_map.width == self.world.width and game_map.height == self.world.height:

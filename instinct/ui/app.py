@@ -16,6 +16,7 @@ from .assets import Assets
 from .constants import (
     DEFAULT_WINDOW_SIZE,
     LOG_HEIGHT,
+    MAX_TICKS_PER_FRAME,
     PANEL_WIDTH,
     STATUS_BAR_HEIGHT,
     TARGET_FPS,
@@ -64,6 +65,7 @@ class App:
         self.clock = pygame.time.Clock()
         self._running = False
         self._last_step = 0.0
+        self._sim_accumulator = 0.0
 
         # Editor PyQt6 (ventana separada, compartida sesión)
         self._qt_app = None
@@ -82,7 +84,7 @@ class App:
         """Ejecuta el bucle principal hasta que el usuario salga."""
         self.session.load()
         self._running = True
-        self._last_step = time.monotonic()
+        self._reset_simulation_clock()
         while self._running:
             # 1. Eventos Pygame
             for event in pygame.event.get():
@@ -115,14 +117,42 @@ class App:
     # ------------------------------------------------------------------
 
     def _advance_simulation(self) -> None:
-        """Avanza un tick cuando toca según la velocidad y sin pausa."""
+        """Avanza los ticks que correspondan según la velocidad, sin ráfagas.
+
+        Acumula el tiempo real entre frames y ejecuta como mucho
+        ``MAX_TICKS_PER_FRAME`` ticks por frame. El sobrante de un parón se
+        recorta para que no se convierta en una ráfaga en los frames
+        siguientes.
+        """
         state = self.session.state
         if not state.in_simulation() or state.paused:
             return
         now = time.monotonic()
-        if now - self._last_step >= 1.0 / state.speed_tps:
+        dt = now - self._last_step
+        self._last_step = now
+        if dt <= 0:
+            return
+        interval = 1.0 / state.speed_tps
+        self._sim_accumulator += dt
+        steps = int(self._sim_accumulator / interval)
+        if steps > MAX_TICKS_PER_FRAME:
+            steps = MAX_TICKS_PER_FRAME
+        self._sim_accumulator -= steps * interval
+        if self._sim_accumulator >= interval:
+            # Se alcanzó el tope: se descarta el exceso para evitar ráfagas.
+            self._sim_accumulator %= interval
+        for _ in range(steps):
             self.session.step_once()
-            self._last_step = now
+
+    def _reset_simulation_clock(self) -> None:
+        """Reinicia reloj y acumulador del tiempo de simulación.
+
+        Se aplica al entrar en simulación (INICIAR), al reanudar desde pausa,
+        al reiniciar o repetir la sesión y al cambiar de velocidad, para no
+        arrastrar tiempo de otra fase ni el intervalo de la velocidad anterior.
+        """
+        self._last_step = time.monotonic()
+        self._sim_accumulator = 0.0
 
     # ------------------------------------------------------------------
     # Ejecución de acciones
@@ -142,6 +172,7 @@ class App:
             session.pick_species(action.value)
         elif action.type == "start":
             session.start()
+            self._reset_simulation_clock()
         elif action.type == "cell":
             x, y = (int(part) for part in action.value.split(","))
             session.cell(x, y)
@@ -150,14 +181,18 @@ class App:
             session.select_cell(x, y)
         elif action.type == "pause":
             session.toggle_pause()
+            self._reset_simulation_clock()
         elif action.type == "step":
             session.step_once()
         elif action.type == "speed":
             session.set_speed(int(action.value))
+            self._reset_simulation_clock()
         elif action.type == "reset":
             session.reset()
+            self._reset_simulation_clock()
         elif action.type == "repeat":
             session.repeat_seed()
+            self._reset_simulation_clock()
         # ----- Acciones del editor -----
         elif action.type == "editor_save":
             self._editor_save_current()

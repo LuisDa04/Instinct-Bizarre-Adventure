@@ -29,10 +29,11 @@ class LoadError(CompileError):
 
 
 def read_source(path: Path) -> tuple[str | None, LoadError | None]:
-    """Lee un fichero como UTF-8 devolviendo su texto o un error con la ruta.
+    """Lee un fichero como UTF-8 (con o sin BOM) devolviendo su texto o un error.
 
-    Los fallos de lectura y decodificación no se propagan: cada archivo se
-    informa por separado para que el resto de la carga continúe.
+    El BOM UTF-8 inicial se descarta al decodificar, de modo que el texto no
+    contiene ``U+FEFF``. Los fallos de lectura y decodificación no se propagan:
+    cada archivo se informa por separado para que el resto de la carga continúe.
 
     Args:
         path: Ruta del fichero a leer.
@@ -42,7 +43,7 @@ def read_source(path: Path) -> tuple[str | None, LoadError | None]:
         un LoadError de línea 1 con la ruta si el archivo es ilegible.
     """
     try:
-        return path.read_text(encoding="utf-8"), None
+        return path.read_text(encoding="utf-8-sig"), None
     except UnicodeDecodeError:
         return None, LoadError(1, "el archivo no está codificado en UTF-8", str(path))
     except OSError:

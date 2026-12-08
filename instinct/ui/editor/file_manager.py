@@ -69,7 +69,7 @@ class FileManager:
         Returns:
             Índice de la pestaña creada.
         """
-        content = path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8-sig")
         tab = EditorTab(path=path, content=content)
         self._tabs.append(tab)
         self._current = len(self._tabs) - 1

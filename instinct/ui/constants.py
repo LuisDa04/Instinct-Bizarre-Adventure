@@ -5,6 +5,8 @@ from __future__ import annotations
 WINDOW_TITLE = "Instinct Bizarre Adventure"
 DEFAULT_WINDOW_SIZE = (1280, 800)
 TARGET_FPS = 60
+#: Tope de ticks por frame para que un parón largo no se convierta en ráfaga.
+MAX_TICKS_PER_FRAME = 5
 
 # Fases de la aplicación: la sesión avanza en este orden.
 PHASE_NO_MAPS = "no_maps"
