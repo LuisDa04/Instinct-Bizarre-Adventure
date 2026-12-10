@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import pygame
 
 from .constants import (
+    CLICK_SLOP,
     MAX_TILE_SIZE,
     MIN_TILE_SIZE,
     PHASE_PLACEMENT,
@@ -48,6 +49,7 @@ class Controls:
         self.state = state
         self._panning = False
         self._pan_last = (0, 0)
+        self._pan_start = (0, 0)
 
     def handle(self, event: pygame.event.Event, hotspots: dict[str, pygame.Rect]) -> list[UIAction]:
         """Procesa un evento Pygame y devuelve las acciones que provoca."""
@@ -61,7 +63,7 @@ class Controls:
         if event.type == pygame.MOUSEBUTTONDOWN:
             return self._button_down(event, hotspots)
         if event.type == pygame.MOUSEBUTTONUP and event.button == 3:
-            self._panning = False
+            return self._button_up(event, hotspots)
         if event.type == pygame.MOUSEWHEEL:
             self._zoom(event.y)
         return []
@@ -127,6 +129,7 @@ class Controls:
         if event.button == 3:
             self._panning = True
             self._pan_last = event.pos
+            self._pan_start = event.pos
             return []
         if event.button != 1:
             return []
@@ -147,6 +150,33 @@ class Controls:
             if self.state.phase == PHASE_PLACEMENT:
                 return [UIAction("cell", value)]
         return []
+
+    def _button_up(self, event: pygame.event.Event, hotspots: dict[str, pygame.Rect]) -> list[UIAction]:
+        """Cierra el arrastre derecho; un clic sin arrastre selecciona en colocación.
+
+        En preparación el izquierdo está reservado para colocar, así que la
+        ficha de casilla se pide con el derecho. Arrastrar sigue desplazando
+        la cámara y no selecciona: solo un gesto limpio abre la ficha. La
+        limpieza se mide contra el punto de pulsación, no contra los
+        ``MOUSEMOTION`` recibidos, así que un temblor de pocos píxeles sigue
+        contando como clic y un salto de coordenadas sin movimiento
+        intermedio no puede colarse como clic.
+        """
+        was_panning = self._panning
+        self._panning = False
+        if not was_panning or self.state.phase != PHASE_PLACEMENT:
+            return []
+        dx = event.pos[0] - self._pan_start[0]
+        dy = event.pos[1] - self._pan_start[1]
+        if max(abs(dx), abs(dy)) > CLICK_SLOP:
+            return []
+        grid = hotspots.get("grid")
+        if grid is None or not grid.collidepoint(event.pos):
+            return []
+        cell = self._cell_at(event.pos, grid)
+        if cell is None:
+            return []
+        return [UIAction("select_cell", f"{cell[0]},{cell[1]}")]
 
     def _hotspot_action(self, key: str) -> list[UIAction]:
         """Convierte la clave de un hotspot en la acción que representa."""

@@ -23,6 +23,13 @@ from .constants import (
     PHASE_NO_MAPS,
     PHASE_PLACEMENT,
     STATUS_BAR_HEIGHT,
+    STATUS_ELLIPSIS,
+    STATUS_EMPTY_OBJECT,
+    STATUS_FICHA_JOINER,
+    STATUS_GAP,
+    STATUS_NO_TERRAIN,
+    STATUS_PADDING,
+    STATUS_SEPARATOR,
     TERRAIN_CHAR_COLOR,
     VETERANCY_MID_RATIO,
     VETERANCY_OLD_RATIO,
@@ -70,6 +77,10 @@ class View:
         # señalada, o None cuando no hay nada que mostrar.
         self.tooltip: tuple[str, str] | None = None
         self.tooltip_rect: pygame.Rect | None = None
+        # Salida del último frame en la barra de estado: contexto izquierdo y
+        # ficha de la casilla seleccionada (None si no hay selección).
+        self.status_text = ""
+        self.status_ficha: str | None = None
 
     # ------------------------------------------------------------------
     # Frame completo
@@ -422,7 +433,15 @@ class View:
             y += line_height
 
     def _render_status(self, screen: pygame.Surface, rect: pygame.Rect, state: UIState) -> None:
-        """Barra inferior con fase, mapa, medidas, zoom y celda bajo el ratón."""
+        """Barra inferior con fase, mapa, medidas, zoom, celda y ficha.
+
+        El contexto (fase, mapa, dimensiones, zoom, coordenadas del ratón)
+        queda a la izquierda como hasta ahora. La ficha de la casilla
+        seleccionada se dibuja a continuación, al final de la barra. Si el
+        nombre del terreno u objeto es largo, la ficha se recorta con puntos
+        suspensivos; y si aun así no cabe, se recorta el contexto para
+        dejarle sitio. Nunca se solapan ni desbordan la barra.
+        """
         pygame.draw.rect(screen, COLORS["panel_bg"], rect)
         pygame.draw.line(screen, COLORS["panel_border"], (rect.x, rect.y), (rect.right, rect.y), 1)
         parts = [PHASE_LABELS.get(state.phase, state.phase)]
@@ -433,8 +452,47 @@ class View:
         parts.append(f"zoom {state.tile_size}px")
         if state.hover_cell is not None:
             parts.append(f"({state.hover_cell[0]}, {state.hover_cell[1]})")
-        text = self.assets.font_ui.render("  |  ".join(parts), True, COLORS["text_dim"])
-        screen.blit(text, (rect.x + 12, rect.y + 5))
+        font = self.assets.font_ui
+        left_text = STATUS_SEPARATOR.join(parts)
+        ficha = self._selection_ficha(state)
+        ficha_surface = None
+        if ficha is not None:
+            ficha = self._ellipsize(ficha, rect.width - STATUS_PADDING * 2, font) or None
+        if ficha is not None:
+            ficha_surface = font.render(ficha, True, COLORS["text"])
+            left_limit = (
+                rect.width
+                - STATUS_PADDING * 2
+                - ficha_surface.get_width()
+                - STATUS_GAP
+            )
+            left_text = self._ellipsize(left_text, max(0, left_limit), font)
+        left_surface = font.render(left_text, True, COLORS["text_dim"])
+        y = rect.y + 5
+        screen.blit(left_surface, (rect.x + STATUS_PADDING, y))
+        if ficha_surface is not None:
+            ficha_x = rect.x + STATUS_PADDING + left_surface.get_width() + STATUS_GAP
+            screen.blit(ficha_surface, (ficha_x, y))
+        self.status_text = left_text
+        self.status_ficha = ficha
+
+    def _selection_ficha(self, state: UIState) -> str | None:
+        """Compone la ficha de terreno y objeto de la casilla seleccionada.
+
+        Solo lectura del mundo: no decide la selección ni la muta. Sin casilla
+        o sin mundo no hay ficha. El objeto vacío se muestra como marcador
+        explícito, nunca como ``None``.
+        """
+        cell = state.selected_cell
+        world = state.world
+        if cell is None or world is None:
+            return None
+        x, y = cell
+        terrain = world.terrain_at(x, y)
+        obj = world.object_at(x, y)
+        terrain_name = terrain.name if terrain is not None else STATUS_NO_TERRAIN
+        object_name = obj.name if obj is not None else STATUS_EMPTY_OBJECT
+        return f"casilla ({x}, {y}): {terrain_name}{STATUS_FICHA_JOINER}{object_name}"
 
     def _render_tooltip(
         self, screen: pygame.Surface, grid: pygame.Rect, state: UIState
@@ -516,6 +574,21 @@ class View:
         while text and font.size(text)[0] > width:
             text = text[:-1]
         return text or ""
+
+    def _ellipsize(self, text: str, width: int, font: pygame.font.Font) -> str:
+        """Recorta el texto y añade ``...`` solo si no cabe en el ancho dado.
+
+        A diferencia de `_fit`, conserva el marcador visible para que el
+        recorte sea explícito. Si ni el marcador cabe, devuelve cadena vacía.
+        """
+        if font.size(text)[0] <= width:
+            return text
+        if width <= font.size(STATUS_ELLIPSIS)[0]:
+            return ""
+        trimmed = text
+        while trimmed and font.size(trimmed + STATUS_ELLIPSIS)[0] > width:
+            trimmed = trimmed[:-1]
+        return trimmed + STATUS_ELLIPSIS if trimmed else ""
 
     def _map_preview(self, state: UIState, name: str) -> pygame.Surface:
         """Devuelve la miniatura del mapa, generada una sola vez."""

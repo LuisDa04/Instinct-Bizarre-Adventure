@@ -116,6 +116,11 @@ Controles GUI:
 | `F4` | Abrir / cerrar editor de código |
 | `Q` / `Esc` | Salir |
 
+Ratón:
+- **Clic izquierdo** en la rejilla: selecciona la casilla en simulación; en colocación coloca o retira criaturas.
+- **Clic derecho**: arrastra la cámara; en colocación, un clic sin arrastre selecciona la casilla.
+- La barra inferior muestra el terreno y el objeto de la casilla seleccionada (o `sin objeto`) hasta que la sustituyas con otra selección (clic izquierdo en simulación o clic derecho sin arrastre en colocación) o hasta que el mundo se reconstruya (RESET, Repetir con semilla, cambio de mapa o recarga de contenido). Clics en el panel, arrastres y clics fuera de la rejilla no borran la ficha.
+
 **Editor (ventana separada):**
 | Tecla | Acción |
 |-------|--------|

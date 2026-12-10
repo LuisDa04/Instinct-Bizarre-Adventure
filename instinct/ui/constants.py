@@ -26,6 +26,21 @@ PANEL_WIDTH = 300
 LOG_HEIGHT = 180
 STATUS_BAR_HEIGHT = 28
 
+# Barra de estado: margen interior, hueco antes de la ficha, separadores y
+# marcadores de la casilla seleccionada. El recorte usa puntos suspensivos.
+STATUS_PADDING = 12
+STATUS_GAP = 10
+STATUS_SEPARATOR = "  |  "
+STATUS_FICHA_JOINER = " · "
+STATUS_EMPTY_OBJECT = "sin objeto"
+STATUS_NO_TERRAIN = "sin terreno"
+STATUS_ELLIPSIS = "..."
+
+# Ratón: píxeles de temblor tolerados para que un gesto siga contando como clic.
+# La tolerancia se mide por eje (Chebyshev: max(|dx|, |dy|)), no en distancia
+# euclídea: un desplazamiento diagonal de (3, 3) sigue contando como clic.
+CLICK_SLOP = 3
+
 # Registro de mensajes
 MAX_LOG_LINES = 200
 

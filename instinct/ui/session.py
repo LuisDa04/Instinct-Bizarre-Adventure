@@ -61,6 +61,7 @@ class Session:
         """
         self.state.load_report = self._controller.load_content()
         self.state.loaded = self._controller.loaded
+        self.state.selected_cell = None
         self.state.phase = (
             PHASE_MAP_SELECT if self._controller.map_names() else PHASE_NO_MAPS
         )
@@ -135,7 +136,12 @@ class Session:
         self.state.messages.append(message)
 
     def select_cell(self, x: int, y: int) -> None:
-        """Resalta la celda durante la simulación; no edita nada.
+        """Fija la casilla seleccionada; no edita el mundo.
+
+        La selección alimenta la ficha de la barra de estado y persiste hasta
+        otro clic (o hasta que se reconstruya el mundo). Es independiente de
+        la fase: en simulación la pide el clic izquierdo y en colocación el
+        derecho, mientras el izquierdo sigue colocando criaturas.
 
         Args:
             x: Columna.
