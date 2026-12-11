@@ -1,11 +1,13 @@
 """Linter en tiempo real usando el compilador existente (creature_loader).
 
-Reutiliza ``compiler_bridge.compile_source`` para no duplicar lógica de
+Reutiliza ``compiler_bridge.compile_source `` para no duplicar lógica de
 scan/parse/resolve. Ejecuta en hilo separado con debounce para no bloquear
 la UI mientras se edita.
 """
 from __future__ import annotations
 
+import logging
+from collections import OrderedDict
 from PyQt6.QtCore import QObject, QThread, pyqtSignal, QTimer
 
 from instinct.ui.editor.compiler_bridge import compile_source, Diagnostic
@@ -24,9 +26,16 @@ class _LintWorker(QObject):
         """Ejecuta la compilación y emite siempre un resultado."""
         try:
             _, diagnostics = compile_source(self._source)
-        except Exception:
-            # No bloquear el ciclo de lint: el hilo debe poder terminar.
-            diagnostics = []
+        except Exception as e:
+            # No bloquear el ciclo de lint: emite un diagnóstico sintético.
+            diagnostics = [Diagnostic(
+                line=0,
+                column=0,
+                severity="error",
+                message=f"Error interno del linter: {e}",
+                code="INTERNAL",
+            )]
+            logging.exception("Linter internal error")
         self.finished.emit(self._source, diagnostics)
 
 
@@ -47,7 +56,8 @@ class InstinctLinter(QObject):
         self._timer.setInterval(300)  # debounce de 300 ms
         self._timer.timeout.connect(self._run_lint)
         self._pending_source = ""
-        self._cache: dict[str, list[Diagnostic]] = {}
+        self._cache: OrderedDict[str, list[Diagnostic]] = OrderedDict()
+        self._cache_maxsize = 32
         self._thread: QThread | None = None
         self._worker: _LintWorker | None = None
         self._running = False
@@ -121,6 +131,9 @@ class InstinctLinter(QObject):
     def _on_finished(self, source: str, diagnostics: list[Diagnostic]) -> None:
         """Guarda en caché y emite solo si el resultado sigue vigente."""
         self._cache[source] = diagnostics
+        self._cache.move_to_end(source)
+        if len(self._cache) > self._cache_maxsize:
+            self._cache.popitem(last=False)
         if self._shutting_down:
             return
         if source == self._pending_source:

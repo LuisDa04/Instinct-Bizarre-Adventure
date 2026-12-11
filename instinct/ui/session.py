@@ -288,7 +288,10 @@ class Session:
     def _seed_from_input(self) -> int:
         """Devuelve la semilla del campo si es numérica; si no, la vigente."""
         digits = self.state.seed_input.strip()
-        return int(digits) if digits.isdigit() else self.state.seed
+        try:
+            return int(digits) if digits else self.state.seed
+        except ValueError:
+            return self.state.seed
 
     def reload_from_source(
         self, source: str, expected_name: str | None = None

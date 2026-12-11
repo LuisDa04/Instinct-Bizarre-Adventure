@@ -73,6 +73,7 @@ class View:
         self.hotspots: dict[str, pygame.Rect] = {}
         self._previews: dict[str, pygame.Surface] = {}
         self._panel_icons: dict[tuple[str, str, int], pygame.Surface] = {}
+        self._alpha_cache: dict[tuple[int, tuple[int, int, int, int]], pygame.Surface] = {}
         # Salida del último frame: texto y rect del cartelito de la criatura
         # señalada, o None cuando no hay nada que mostrar.
         self.tooltip: tuple[str, str] | None = None
@@ -126,6 +127,7 @@ class View:
             return
         tile_size = state.tile_size
         self.assets.ensure_tile_size(tile_size)
+        self._alpha_cache.clear()
         families = family_map(state.loaded.creatures) if state.loaded is not None else {}
         origin_x = rect.x + state.camera_x
         origin_y = rect.y + state.camera_y
@@ -257,10 +259,13 @@ class View:
             )
 
     def _alpha_tile(self, color: tuple[int, int, int, int]) -> pygame.Surface:
-        """Crea la superficie translúcida del resaltado de hover."""
-        surface = pygame.Surface((self.assets.tile_size, self.assets.tile_size), pygame.SRCALPHA)
-        surface.fill(color)
-        return surface
+        """Devuelve la superficie translúcida del resaltado de hover, cacheada por tile_size y color."""
+        key = (self.assets.tile_size, color)
+        if key not in self._alpha_cache:
+            surface = pygame.Surface((self.assets.tile_size, self.assets.tile_size), pygame.SRCALPHA)
+            surface.fill(color)
+            self._alpha_cache[key] = surface
+        return self._alpha_cache[key]
 
     def _species_entry(self, state: UIState, name: str) -> tuple[str, str]:
         """Devuelve (clave real del catálogo, facción), primero por clave exacta.
@@ -561,13 +566,16 @@ class View:
         return y
 
     def _button(self, screen: pygame.Surface, rect: pygame.Rect, label: str, key: str, enabled: bool) -> None:
-        """Dibuja un botón y registra su rect bajo la clave dada."""
-        bg = COLORS["panel_border"] if enabled else COLORS["disabled"]
+        """Dibuja un botón y registra su rect bajo la clave dada solo si está habilitado."""
+        if enabled:
+            bg = COLORS["panel_border"]
+            self.hotspots[key] = rect
+        else:
+            bg = COLORS["disabled"]
         pygame.draw.rect(screen, bg, rect, border_radius=6)
         color = COLORS["text"] if enabled else COLORS["text_dim"]
         text = self.assets.font_ui.render(label, True, color)
         screen.blit(text, text.get_rect(center=rect.center))
-        self.hotspots[key] = rect
 
     def _fit(self, text: str, width: int, font: pygame.font.Font) -> str:
         """Recorta el texto con puntos suspensivos hasta caber en el ancho."""

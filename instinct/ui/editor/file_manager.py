@@ -62,54 +62,24 @@ class FileManager:
 
     def open_file(self, path: Path) -> int:
         """Abre un archivo .ins existente y crea una pestaña para él.
+        Si el archivo ya está abierto, selecciona la pestaña existente.
 
         Args:
             path: Ruta al archivo .ins.
 
         Returns:
-            Índice de la pestaña creada.
+            Índice de la pestaña (existente o nueva).
         """
+        resolved = path.resolve()
+        for i, tab in enumerate(self._tabs):
+            if tab.path is not None and tab.path.resolve() == resolved:
+                self._current = i
+                return i
         content = path.read_text(encoding="utf-8-sig")
         tab = EditorTab(path=path, content=content)
         self._tabs.append(tab)
         self._current = len(self._tabs) - 1
         return self._current
-
-    # ------------------------------------------------------------------
-    # Guardar
-    # ------------------------------------------------------------------
-
-    def save_current(self) -> Optional[Path]:
-        """Guarda la pestaña actual en su ruta existente.
-
-        Returns:
-            Ruta guardada, o None si no hay pestaña actual o si no tiene
-            ruta asignada (usar ``save_as`` en ese caso).
-        """
-        tab = self.current_tab
-        if tab is None:
-            return None
-        if tab.path is None:
-            return None
-        tab.path.write_text(tab.content, encoding="utf-8")
-        tab.dirty = False
-        return tab.path
-
-    def save_as(self, path: Path) -> None:
-        """Guarda la pestaña actual en una nueva ruta.
-
-        La ruta solo se adopta después de escribir: si la escritura falla,
-        la pestaña conserva su ruta anterior y sigue sucia.
-
-        Args:
-            path: Nueva ruta donde guardar el archivo.
-        """
-        tab = self.current_tab
-        if tab is None:
-            return
-        path.write_text(tab.content, encoding="utf-8")
-        tab.path = path
-        tab.dirty = False
 
     # ------------------------------------------------------------------
     # Cerrar pestañas

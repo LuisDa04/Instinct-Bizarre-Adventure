@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .tokens import TokenType
+from .errors import ExecutionError
 
 if TYPE_CHECKING:
     from .execution_context import ExecutionContext
@@ -186,8 +187,7 @@ class Goto(Stmt):
         if ctx.program_labels is not None and self.label in ctx.program_labels:
             ctx.pc = ctx.program_labels[self.label]
         else:
-            # El resolver semántico ya validó que la etiqueta existe
-            pass
+            raise ExecutionError(self.line, f"etiqueta '{self.label}' no accesible: program_labels no disponible")
 
 
 @dataclass(frozen=True)
@@ -207,7 +207,7 @@ class IfGoto(Stmt):
             if ctx.program_labels is not None and self.label in ctx.program_labels:
                 ctx.pc = ctx.program_labels[self.label]
             else:
-                pass
+                raise ExecutionError(self.line, f"etiqueta '{self.label}' no accesible: program_labels no disponible")
         else:
             ctx.pc += 1
 

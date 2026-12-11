@@ -10,7 +10,6 @@ class Attack(Action):
     """Golpea a la criatura, al objeto o al terreno de la casilla apuntada."""
 
     name = "attack"
-    arity = 3
 
     def validate(self, args: list[int | str], line: int) -> None:
         """Exige dx/dy en {-1, 0, 1} y un damage entero.

@@ -70,11 +70,15 @@ def sense(world: World, creature: Creature) -> WorldSense:
     best_enemy: tuple[int, int, int, int] | None = None
     best_ally: tuple[int, int, int, int] | None = None
     best_object: tuple[int, int, int, int] | None = None
-    for dy in range(-creature.vision, creature.vision + 1):
-        for dx in range(-creature.vision, creature.vision + 1):
-            dist = max(abs(dx), abs(dy))
-            if dist == 0 or dist > creature.vision:
+    min_dx = max(-creature.vision, -creature.x)
+    max_dx = min(creature.vision, world.width - 1 - creature.x)
+    min_dy = max(-creature.vision, -creature.y)
+    max_dy = min(creature.vision, world.height - 1 - creature.y)
+    for dy in range(min_dy, max_dy + 1):
+        for dx in range(min_dx, max_dx + 1):
+            if dx == 0 and dy == 0:
                 continue
+            dist = max(abs(dx), abs(dy))
             x = creature.x + dx
             y = creature.y + dy
             seen = world.creature_at(x, y)

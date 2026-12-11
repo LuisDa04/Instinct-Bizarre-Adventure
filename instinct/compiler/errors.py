@@ -42,3 +42,9 @@ class SemanticError(CompileError):
     """Error semántico detectado al validar cabecera, etiquetas y llamadas."""
 
     code = "SEMANTIC"
+
+
+class ExecutionError(CompileError):
+    """Error de ejecución: etiqueta inaccesible, ictus, etc."""
+
+    code = "RUNTIME"

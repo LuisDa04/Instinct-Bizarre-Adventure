@@ -10,7 +10,6 @@ class Consume(Action):
     """Golpea el objetivo y gana heal puntos de vida sin tope."""
 
     name = "consume"
-    arity = 4
 
     def validate(self, args: list[int | str], line: int) -> None:
         """Exige dx/dy en {-1, 0, 1} y damage/heal enteros.

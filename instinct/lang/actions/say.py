@@ -9,7 +9,6 @@ class Say(Action):
     """Muestra un texto en el registro; la única acción que no gasta turno."""
 
     name = "say"
-    arity = 1
     consumes_turn = False
 
     def validate(self, args: list[int | str], line: int) -> None:

@@ -10,7 +10,6 @@ class Wait(Action):
     """Espera `n` turnos seguidos; `n < 1` cuenta como 1."""
 
     name = "wait"
-    arity = 1
 
     def validate(self, args: list[int | str], line: int) -> None:
         """Exige un número o lanza ictus.

@@ -172,6 +172,7 @@ class EditorWidget(QWidget):
         if policy != "save_all":
             return False
 
+        to_write = []
         for editor, tab in dirty:
             path = tab.path
             if path is None:
@@ -181,6 +182,9 @@ class EditorWidget(QWidget):
                 if not selected:
                     return False
                 path = Path(selected)
+            to_write.append((editor, tab, path))
+
+        for editor, tab, path in to_write:
             tab.content = editor.toPlainText()
             if not self._write_tab(tab, path):
                 return False
@@ -225,12 +229,17 @@ class EditorWidget(QWidget):
         self._add_editor_tab(tab)
 
     def _open_path(self, path: Path) -> None:
-        """Abre un archivo en una pestaña nueva del editor."""
-        self._file_manager.open_file(path)
+        """Abre un archivo en una pestaña nueva del editor, o selecciona la existente."""
+        index = self._file_manager.open_file(path)
         tab = self._file_manager.current_tab
         if tab is None:
             return
-        self._add_editor_tab(tab)
+        # Si la pestaña ya existía en el modelo, ya tiene editor creado
+        editor = self._editor_for(tab)
+        if editor is None:
+            self._add_editor_tab(tab)
+        else:
+            self._tabs.setCurrentIndex(index)
 
     def _add_editor_tab(self, tab: EditorTab) -> None:
         """Crea el widget de editor para una pestaña y programa su lint inicial."""

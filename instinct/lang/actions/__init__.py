@@ -36,5 +36,6 @@ register(Say())
 
 #: El registro debe cubrir el catálogo del compilador, ni más ni menos.
 assert set(ACTIONS) == set(ACTION_ARITY)
+assert set(ACTION_ARITY.keys()) == {a.name for a in ACTIONS.values()}
 
 __all__ = ["ACTIONS", "Action", "ActionContext", "register"]

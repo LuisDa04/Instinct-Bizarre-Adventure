@@ -9,7 +9,6 @@ class Roar(Action):
     """Ruge un texto audible al tick siguiente dentro de la visión."""
 
     name = "roar"
-    arity = 1
 
     def validate(self, args: list[int | str], line: int) -> None:
         """Acepta cualquier valor: texto o número."""

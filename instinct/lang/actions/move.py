@@ -9,7 +9,6 @@ class Move(Action):
     """Avanza hasta `speed` casillas en dirección (dx, dy) deteniéndose ante lo impisable."""
 
     name = "move"
-    arity = 3
 
     def validate(self, args: list[int | str], line: int) -> None:
         """Exige dx/dy en {-1, 0, 1} y un speed entero.

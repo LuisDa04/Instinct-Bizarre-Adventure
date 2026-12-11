@@ -96,6 +96,10 @@ class App:
                     continue
                 for action in self.controls.handle(event, self.view.hotspots):
                     self._execute(action)
+                    if not self._running:
+                        break
+                if not self._running:
+                    break
 
             # 2. Procesar eventos Qt UNA VEZ por frame (fuera del for)
             if self._qt_app is not None:

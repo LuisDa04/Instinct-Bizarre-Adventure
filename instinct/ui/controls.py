@@ -53,6 +53,10 @@ class Controls:
 
     def handle(self, event: pygame.event.Event, hotspots: dict[str, pygame.Rect]) -> list[UIAction]:
         """Procesa un evento Pygame y devuelve las acciones que provoca."""
+        if event.type == pygame.WINDOWFOCUSLOST:
+            self._panning = False
+            self._pan_last = None
+            return []
         if event.type == pygame.QUIT:
             return [UIAction("quit")]
         if event.type == pygame.KEYDOWN:
@@ -116,7 +120,7 @@ class Controls:
         if event.key == pygame.K_BACKSPACE:
             state.seed_input = state.seed_input[:-1]
             return []
-        if event.unicode.isdigit():
+        if event.unicode.isdecimal():
             state.seed_input = (state.seed_input + event.unicode)[:10]
         return []
 
@@ -196,7 +200,7 @@ class Controls:
 
     def _motion(self, event: pygame.event.Event, hotspots: dict[str, pygame.Rect]) -> None:
         """Actualiza la celda bajo el ratón y arrastra la cámara si hay botón derecho."""
-        if self._panning:
+        if self._panning and self._pan_last is not None:
             self.state.camera_x += event.pos[0] - self._pan_last[0]
             self.state.camera_y += event.pos[1] - self._pan_last[1]
             self._pan_last = event.pos

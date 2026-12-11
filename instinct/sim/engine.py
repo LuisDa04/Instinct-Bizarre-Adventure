@@ -66,7 +66,7 @@ class Engine:
         self._rng = Rng(seed)
         self._tick = 0
         self._pending: list[Creature] = []
-        self._turn_runner: Callable[[Creature], bool] | None = None
+        self._turn_runner: Callable[[Creature], None] | None = None
         self._emitted: list[tuple[int, int, str]] = []
         self._heard: list[Roar] = []
         self._deaths = 0
@@ -76,7 +76,7 @@ class Engine:
         """Devuelve el número de ticks ya ejecutados."""
         return self._tick
 
-    def set_turn_runner(self, runner: Callable[[Creature], bool] | None) -> None:
+    def set_turn_runner(self, runner: Callable[[Creature], None] | None) -> None:
         """Asigna la función que ejecuta el turno de cada criatura, o None para desactivarla.
 
         Args:

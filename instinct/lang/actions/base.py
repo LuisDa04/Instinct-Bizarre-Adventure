@@ -41,7 +41,6 @@ class Action(ABC):
     """
 
     name: str
-    arity: int
     consumes_turn: bool = True
 
     def _require_number(self, args: list[int | str], index: int, line: int) -> None:
