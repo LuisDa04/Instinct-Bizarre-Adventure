@@ -197,6 +197,9 @@ class App:
         elif action.type == "repeat":
             session.repeat_seed()
             self._reset_simulation_clock()
+        elif action.type == "back_to_maps":
+            session.back_to_map_select()
+            self._reset_simulation_clock()
         # ----- Acciones del editor -----
         elif action.type == "editor_save":
             self._editor_save_current()

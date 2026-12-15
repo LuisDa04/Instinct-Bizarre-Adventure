@@ -1,0 +1,3 @@
+object Stone
+char s
+resource_max 200

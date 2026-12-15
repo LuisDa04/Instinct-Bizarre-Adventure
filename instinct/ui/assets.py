@@ -17,6 +17,7 @@ from .constants import (
     OBJECT_DEFAULT,
     OBJECT_DEPLETED_DARKEN,
     OBJECT_DEPLETED_THRESHOLD,
+    OBJECT_INK,
     OBJECT_SHADOW_COLOR,
     STEAMROLLER_METAL,
     TERRAIN_ART,
@@ -34,6 +35,209 @@ def _lighten(color: tuple[int, int, int], amount: int) -> tuple[int, int, int]:
 def _darken(color: tuple[int, int, int], amount: int) -> tuple[int, int, int]:
     """Devuelve el color con cada canal bajado por la cantidad dada."""
     return tuple(max(0, channel - amount) for channel in color)
+
+
+# ----------------------------------------------------------------------
+# Arte de objetos: rejilla lógica de 16x16 px escalada por vecino cercano.
+# A 16 px el sprite es la rejilla tal cual; a 64 px crece x4 sin difuminar.
+# ----------------------------------------------------------------------
+
+OBJECT_GRID = 16
+
+#: Alias de la UI que comparten el arte de un nombre canónico.
+_OBJECT_ALIASES: dict[str, str] = {
+    "piedra": "stone",
+    "roca": "stone",
+    "rocas": "stone",
+    "madera": "wood",
+    "tronco": "wood",
+    "tablon": "wood",
+    "tablón": "wood",
+}
+
+#: Leyenda del mapa: `.` transparente, `k` tinta y el resto, paleta propia.
+_STEAMROLLER_ROWS = (
+    "................",
+    "................",
+    "....kkkkkkkk....",
+    "...kllllllllk...",
+    "...kbwwwwwwbk...",
+    "...kbwwwwwwbk...",
+    "...kbbbbbbbbk...",
+    "..kkddddddddkk..",
+    "..kuuuuuuuuuuk..",
+    ".kummmmmmmmmmuk.",
+    ".kummnnnnnnmmuk.",
+    ".kummnnnnnnmmuk.",
+    ".kummmmmmmmmmuk.",
+    "..kuuuuuuuuuuk..",
+    "...kkkkkkkkkk...",
+    "................",
+)
+_STEAMROLLER_PALETTE = {
+    "k": OBJECT_INK,
+    "l": (232, 190, 90),
+    "b": (201, 150, 46),
+    "d": (138, 101, 28),
+    "w": (58, 51, 64),
+    "u": (215, 220, 228),
+    "m": STEAMROLLER_METAL,
+    "n": (95, 102, 114),
+}
+
+_KNIFE_BLADE_COLOR = (200, 206, 218)
+_KNIFE_EDGE_COLOR = (237, 241, 247)
+#: La X del cuchillo es asimétrica a propósito: así no se lee como la letra "X".
+_KNIVES_ROWS = (
+    "................",
+    "................",
+    "..kk........kk..",
+    ".kssk......kssk.",
+    "..kssk....kssk..",
+    "...kssk..kssk...",
+    "....ksskkssk....",
+    ".....kshhsk.....",
+    "......khhk......",
+    ".....kssssk.....",
+    "....ksskkssk....",
+    "...kssk..kssk...",
+    "..khsk....kssk..",
+    ".khhk......khsk.",
+    "..kk........kk..",
+    "................",
+)
+_KNIVES_PALETTE = {
+    "k": OBJECT_INK,
+    "s": _KNIFE_BLADE_COLOR,
+    "h": KNIFE_HANDLE,
+}
+
+_STONE_ROWS = (
+    "................",
+    "................",
+    "................",
+    "......kkkk......",
+    "....kkllbbkk....",
+    "...klllbbbbbk...",
+    "..klllbbbbbbbk..",
+    ".klllbbbbbbbbbk.",
+    ".kllbbbbbbbbbdk.",
+    ".klbbbbbbbbbddk.",
+    ".kbbbbbbbbbdddk.",
+    ".kbbbbbbbbddddk.",
+    "..kbbbbbbddddk..",
+    "...kbbbbddddk...",
+    "...kbbbdddddk...",
+    "....kkkkkkkk....",
+)
+_STONE_PALETTE = {
+    "k": OBJECT_INK,
+    "l": (185, 180, 191),
+    "b": (142, 138, 148),
+    "d": (87, 84, 93),
+}
+
+_WOOD_ROWS = (
+    "................",
+    "................",
+    "................",
+    "....kkkkkkkk....",
+    "..kkbbbbbbbbkk..",
+    ".kbbllllllleebk.",
+    ".kbbllllllleebk.",
+    ".kbbbbbbbbbedbk.",
+    ".kbbbdddddddebk.",
+    ".kbbbbbbbbbedbk.",
+    ".kbbdddddddeebk.",
+    "..kkbbbbbbbbkk..",
+    "....kkkkkkkk....",
+    "................",
+    "................",
+    "................",
+)
+_WOOD_PALETTE = {
+    "k": OBJECT_INK,
+    "l": (201, 161, 116),
+    "b": (150, 105, 60),
+    "d": (92, 62, 34),
+    "e": (195, 154, 99),
+}
+
+_CRATE_ROWS = (
+    "................",
+    "................",
+    "..kkkkkkkkkkkk..",
+    "..kllllllllllk..",
+    "..klbbbbbbbbbk..",
+    "..klbdddddddbk..",
+    "..klbdddddddbk..",
+    "..klbbbbbbbbbk..",
+    "..klbdddddddbk..",
+    "..klbdddddddbk..",
+    "..klbbbbbbbbbk..",
+    "..kllllllllllk..",
+    "..kkkkkkkkkkkk..",
+    "................",
+    "................",
+    "................",
+)
+
+
+def _canonical(name: str) -> str:
+    """Devuelve el nombre canónico del objeto resolviendo alias de la UI."""
+    lowered = name.lower()
+    return _OBJECT_ALIASES.get(lowered, lowered)
+
+
+def _logical() -> pygame.Surface:
+    """Crea la rejilla lógica transparente de 16x16 px del arte de objetos."""
+    return pygame.Surface((OBJECT_GRID, OBJECT_GRID), pygame.SRCALPHA)
+
+
+def _paint_rows(
+    surface: pygame.Surface,
+    rows: tuple[str, ...],
+    palette: dict[str, tuple[int, int, int]],
+    *,
+    darken: int = 0,
+) -> None:
+    """Pinta un mapa de píxeles con su paleta, oscureciendo los tonos si toca."""
+    for y, row in enumerate(rows):
+        for x, char in enumerate(row):
+            color = palette.get(char)
+            if color is None:
+                continue
+            if darken and char != "k":
+                color = _darken(color, darken)
+            surface.set_at((x, y), color)
+
+
+def _highlight_upper_left(
+    surface: pygame.Surface,
+    body: tuple[int, int, int],
+    edge: tuple[int, int, int],
+) -> None:
+    """Marca el filo de 1 px del borde superior-izquierdo de cada hoja."""
+    grid = surface.get_size()[0]
+    original = surface.copy()
+    for y in range(grid):
+        for x in range(grid):
+            if original.get_at((x, y))[:3] != body:
+                continue
+            left = original.get_at((x - 1, y))[:3] if x > 0 else None
+            up = original.get_at((x, y - 1))[:3] if y > 0 else None
+            if left != body or up != body:
+                surface.set_at((x, y), edge)
+
+
+def _crate_palette(base: tuple[int, int, int]) -> dict[str, tuple[int, int, int]]:
+    """Deriva los tres tonos de la caja neutra desde su color base."""
+    return {
+        "k": OBJECT_INK,
+        "l": _lighten(base, 45),
+        "b": base,
+        "d": _darken(base, 45),
+    }
 
 
 class Assets:
@@ -92,8 +296,8 @@ class Assets:
         return TERRAIN_COLORS.get(name.lower(), TERRAIN_DEFAULT)
 
     def object_color(self, name: str) -> tuple[int, int, int]:
-        """Devuelve el color del objeto por nombre; los desconocidos en ámbar."""
-        return OBJECT_COLORS.get(name.lower(), OBJECT_DEFAULT)
+        """Devuelve el color del objeto por nombre; los desconocidos en pizarra."""
+        return OBJECT_COLORS.get(_canonical(name), OBJECT_DEFAULT)
 
     def faction_color(self, faction: str) -> tuple[int, int, int]:
         """Devuelve el color de la facción por nombre; las desconocidas en gris claro."""
@@ -109,7 +313,7 @@ class Assets:
 
     def has_object_art(self, name: str) -> bool:
         """Indica si el objeto tiene un icono procedural propio."""
-        return name.lower() in OBJECT_ART
+        return _canonical(name) in OBJECT_ART
 
     def terrain_tile(self, name: str, variant: int = 0) -> pygame.Surface:
         """Devuelve la casilla del terreno con su patrón, cacheada.
@@ -185,14 +389,13 @@ class Assets:
                 pygame.draw.rect(surface, grout, outer, border_radius=radius)
                 pygame.draw.rect(surface, stone, inner, border_radius=radius)
 
-    def _draw_bevel(self, surface: pygame.Surface) -> None:
-        """Añade una sombra proyectada de 1-2 px al icono del objeto."""
-        offset = 1 if self.tile_size <= 24 else 2
+    def _draw_bevel_logical(self, surface: pygame.Surface) -> None:
+        """Añade la sombra proyectada de 1 px sobre la rejilla lógica 16x16."""
         mask = pygame.mask.from_surface(surface)
         shadow = mask.to_surface(setcolor=OBJECT_SHADOW_COLOR, unsetcolor=TRANSPARENT)
         icon = surface.copy()
         surface.fill(TRANSPARENT)
-        surface.blit(shadow, (offset, offset))
+        surface.blit(shadow, (1, 1))
         surface.blit(icon, (0, 0))
 
     def object_is_depleted(self, reserve: int | None, resource_max: int | None) -> bool:
@@ -218,12 +421,13 @@ class Assets:
     ) -> pygame.Surface:
         """Devuelve el icono del objeto sobre fondo transparente, cacheado.
 
-        El icono se dibuja encima de la casilla del terreno; los nombres
-        desconocidos quedan como un rombo del color base con contorno.
-        Los objetos agotados (<25%) se oscurecen y muestran una raja.
+        El icono se dibuja encima de la casilla del terreno. Los nombres sin
+        arte propio comparten una caja neutra y conservan su char encima,
+        de modo que siguen siendo distinguibles. Los objetos agotados
+        (<25%) se oscurecen y muestran una raja.
         """
         depleted = self.object_is_depleted(reserve, resource_max)
-        key = (name.lower(), depleted)
+        key = (_canonical(name), depleted)
         surface = self._object_tiles.get(key)
         if surface is None:
             surface = self._build_object_tile(name, depleted=depleted)
@@ -231,72 +435,64 @@ class Assets:
         return surface
 
     def _build_object_tile(self, name: str, *, depleted: bool = False) -> pygame.Surface:
-        """Construye el icono del objeto con el tamaño de celda actual."""
-        size = self.tile_size
-        surface = pygame.Surface((size, size), pygame.SRCALPHA)
-        lowered = name.lower()
-        if lowered == "steamroller":
-            self._draw_steamroller(surface, depleted=depleted)
-        elif lowered == "knives":
-            self._draw_knives(surface, depleted=depleted)
+        """Construye el icono sobre la rejilla lógica 16x16 y lo escala."""
+        logical = _logical()
+        canonical = _canonical(name)
+        if canonical == "steamroller":
+            self._draw_steamroller(logical, depleted=depleted)
+        elif canonical == "knives":
+            self._draw_knives(logical, depleted=depleted)
+        elif canonical in ("stone", "rock"):
+            # `rock` y `stone` comparten dibujo a propósito; solo cambia el color.
+            self._draw_stone(logical, depleted=depleted)
+        elif canonical == "wood":
+            self._draw_wood(logical, depleted=depleted)
         else:
-            color = self.object_display_color(name, 0, 1) if depleted else self.object_color(name)
-            points = [
-                (size // 2, 1),
-                (size - 1, size // 2),
-                (size // 2, size - 1),
-                (1, size // 2),
-            ]
-            pygame.draw.polygon(surface, color, points)
-            pygame.draw.polygon(surface, _darken(color, 50), points, 2)
+            self._draw_generic_object(logical, name, depleted=depleted)
         if depleted:
-            self._draw_object_crack(surface)
-        self._draw_bevel(surface)
-        return surface
+            self._draw_object_crack(logical)
+        self._draw_bevel_logical(logical)
+        size = self.tile_size
+        return pygame.transform.scale(logical, (size, size))
 
     def _draw_object_crack(self, surface: pygame.Surface) -> None:
-        """Dibuja una raja sobre un objeto agotado."""
-        size = self.tile_size
-        width = max(1, size // 16)
-        points = [
-            (int(size * 0.30), int(size * 0.25)),
-            (int(size * 0.45), int(size * 0.45)),
-            (int(size * 0.38), int(size * 0.58)),
-            (int(size * 0.55), int(size * 0.78)),
-        ]
-        pygame.draw.lines(surface, OBJECT_CRACK_COLOR, False, points, width)
+        """Dibuja una raja clara sobre la rejilla lógica de un objeto agotado."""
+        points = [(4, 4), (7, 7), (6, 9), (8, 12)]
+        pygame.draw.lines(surface, OBJECT_CRACK_COLOR, False, points, 1)
 
     def _draw_steamroller(self, surface: pygame.Surface, *, depleted: bool = False) -> None:
-        """Silueta de la apisonadora: tambor metálico, cuerpo y ventanita."""
-        size = self.tile_size
-        base_color = self.object_color("Steamroller")
-        color = _darken(base_color, OBJECT_DEPLETED_DARKEN) if depleted else base_color
-        dark = _darken(color, 70)
-        metal = _darken(STEAMROLLER_METAL, OBJECT_DEPLETED_DARKEN) if depleted else STEAMROLLER_METAL
-        drum_radius = max(3, size // 4)
-        drum = (size - drum_radius - 2, size - drum_radius - 2)
-        pygame.draw.circle(surface, metal, drum, drum_radius)
-        pygame.draw.circle(
-            surface, _darken(metal, 60), drum, drum_radius, max(1, size // 20)
-        )
-        body = pygame.Rect(2, size // 4, size - 4, size // 3)
-        pygame.draw.rect(surface, color, body, border_radius=max(2, size // 9))
-        window = pygame.Rect(size // 5, body.y + size // 10, size // 4, size // 6)
-        pygame.draw.rect(surface, dark, window, border_radius=2)
-        pygame.draw.line(
-            surface, dark, (size // 2, body.bottom), (drum[0], drum[1]), max(1, size // 16)
-        )
+        """Silueta de la apisonadora: cabina ámbar sobre tambor de acero."""
+        darken = OBJECT_DEPLETED_DARKEN if depleted else 0
+        _paint_rows(surface, _STEAMROLLER_ROWS, _STEAMROLLER_PALETTE, darken=darken)
 
     def _draw_knives(self, surface: pygame.Surface, *, depleted: bool = False) -> None:
-        """Dibuja dos cuchillas plateadas cruzadas con empuñadura central."""
-        size = self.tile_size
-        base_blade = self.object_color("Knives")
-        blade = _darken(base_blade, OBJECT_DEPLETED_DARKEN) if depleted else base_blade
-        handle = _darken(KNIFE_HANDLE, OBJECT_DEPLETED_DARKEN) if depleted else KNIFE_HANDLE
-        width = max(2, size // 8)
-        pygame.draw.line(surface, blade, (3, 3), (size - 4, size - 4), width)
-        pygame.draw.line(surface, blade, (size - 4, 3), (3, size - 4), width)
-        pygame.draw.circle(surface, handle, (size // 2, size // 2), max(2, size // 7))
+        """Dibuja la X de cuchillas con filo claro y empuñaduras de madera."""
+        darken = OBJECT_DEPLETED_DARKEN if depleted else 0
+        _paint_rows(surface, _KNIVES_ROWS, _KNIVES_PALETTE, darken=darken)
+        blade = _KNIFE_BLADE_COLOR
+        edge = _KNIFE_EDGE_COLOR
+        if darken:
+            blade = _darken(blade, darken)
+            edge = _darken(edge, darken)
+        _highlight_upper_left(surface, blade, edge)
+
+    def _draw_stone(self, surface: pygame.Surface, *, depleted: bool = False) -> None:
+        """Dibuja un canto rodado gris con luz arriba-izquierda."""
+        darken = OBJECT_DEPLETED_DARKEN if depleted else 0
+        _paint_rows(surface, _STONE_ROWS, _STONE_PALETTE, darken=darken)
+
+    def _draw_wood(self, surface: pygame.Surface, *, depleted: bool = False) -> None:
+        """Dibuja un tronco horizontal con veta oscura y testa clara."""
+        darken = OBJECT_DEPLETED_DARKEN if depleted else 0
+        _paint_rows(surface, _WOOD_ROWS, _WOOD_PALETTE, darken=darken)
+
+    def _draw_generic_object(
+        self, surface: pygame.Surface, name: str, *, depleted: bool = False
+    ) -> None:
+        """Caja neutra para cualquier objeto sin arte propio; el char lo pinta la vista."""
+        darken = OBJECT_DEPLETED_DARKEN if depleted else 0
+        palette = _crate_palette(self.object_color(name))
+        _paint_rows(surface, _CRATE_ROWS, palette, darken=darken)
 
     def creature_token(
         self,

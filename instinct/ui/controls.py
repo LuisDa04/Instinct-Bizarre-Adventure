@@ -17,7 +17,7 @@ from .state import UIState
 
 #: Acciones de un solo nombre; el resto lleva dato en `value`.
 SIMPLE_ACTIONS = frozenset({
-    "start", "pause", "step", "reset", "repeat", "quit",
+    "start", "pause", "step", "reset", "repeat", "quit", "back_to_maps",
     "editor_save", "editor_reload", "editor_new", "editor_open", "toggle_editor",
 })
 
@@ -96,6 +96,12 @@ class Controls:
             return [UIAction("editor_new")]
         if event.key == pygame.K_o and mods & pygame.KMOD_CTRL:
             return [UIAction("editor_open")]
+
+        # Volver a la elección de mapa desde colocación o simulación.
+        if event.key == pygame.K_m and (
+            state.phase == PHASE_PLACEMENT or state.in_simulation()
+        ):
+            return [UIAction("back_to_maps")]
 
         if state.in_simulation():
             if event.key == pygame.K_SPACE:

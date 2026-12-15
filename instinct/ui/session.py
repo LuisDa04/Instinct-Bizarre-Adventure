@@ -95,6 +95,23 @@ class Session:
         self._log_cursor = 0
         return message
 
+    def back_to_map_select(self) -> None:
+        """Vuelve a la pantalla de elección de mapa sin recargar contenido."""
+        names = self._controller.map_names() if self._controller.loaded else []
+        self.state.phase = PHASE_MAP_SELECT if names else PHASE_NO_MAPS
+        self.state.world = None
+        self.state.engine = None
+        self.state.map_name = None
+        self.state.placement_species = None
+        self.state.selected_cell = None
+        self.state.ghosts = []
+        self.state.messages = []
+        self.state.paused = False
+        self.state.tick = 0
+        self.state.hover_cell = None
+        self._placements = []
+        self._log_cursor = 0
+
     def pick_species(self, name: str) -> None:
         """Activa la especie en modo colocar; repetirla la desactiva.
 

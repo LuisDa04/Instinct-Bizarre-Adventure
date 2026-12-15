@@ -1,0 +1,3 @@
+object Barrel
+char o
+resource_max 80

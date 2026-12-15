@@ -360,6 +360,8 @@ class View:
             has_creatures = state.world is not None and any(True for _ in state.world.creatures())
             start = pygame.Rect(panel.x + 12, y, panel.width - 24, 40)
             self._button(screen, start, "INICIAR", "start", enabled=has_creatures)
+            back = pygame.Rect(panel.x + 12, start.bottom + 8, panel.width - 24, 32)
+            self._button(screen, back, "VOLVER A MAPAS (M)", "back_to_maps", enabled=True)
         else:
             y = self._title(screen, "SIMULACIÓN", panel.x, y)
             alive = 0
@@ -380,6 +382,7 @@ class View:
                 (f"VELOCIDAD: {state.speed_tps}", "speed"),
                 ("REINICIAR (R)", "reset"),
                 ("REPETIR CON SEMILLA", "repeat"),
+                ("VOLVER A MAPAS (M)", "back_to_maps"),
             ]
             for label, key in buttons:
                 item = pygame.Rect(panel.x + 12, y, panel.width - 24, 30)

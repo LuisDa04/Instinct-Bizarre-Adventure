@@ -12,16 +12,20 @@ toda la lógica vive en Session (compartida con App).
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Optional
 
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QSplitter,
     QTabWidget, QPlainTextEdit, QListWidget, QListWidgetItem,
-    QToolBar, QFileDialog, QMessageBox, QCompleter,
+    QToolBar, QFileDialog, QMessageBox, QCompleter, QTextEdit,
 )
 from PyQt6.QtCore import Qt, QEvent, QTimer
-from PyQt6.QtGui import QFont, QKeySequence, QShortcut, QTextCursor, QKeyEvent
+from PyQt6.QtGui import (
+    QColor, QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor,
+    QKeyEvent,
+)
 
 from instinct.ui.editor.highlighter import InstinctHighlighter
 from instinct.ui.editor.completer import InstinctCompleter
@@ -29,6 +33,20 @@ from instinct.ui.editor.linter import InstinctLinter
 from instinct.ui.editor.file_manager import EditorTab, FileManager
 from instinct.ui.editor.hot_reload import HotReloadManager
 from instinct.ui.session import Session
+
+
+#: Color del subrayado de error dentro del código.
+ERROR_UNDERLINE_COLOR = "#d32f2f"
+
+#: Fragmento citado entre comillas simples en un mensaje de diagnóstico,
+#: p. ej. ``'wait'`` en "función desconocida 'wait'".
+_QUOTED_FRAGMENT = re.compile(r"'([^']+)'")
+
+
+def _quoted_fragment(message: str) -> Optional[str]:
+    """Devuelve el primer fragmento entre comillas simples del mensaje."""
+    match = _QUOTED_FRAGMENT.search(message)
+    return match.group(1) if match else None
 
 
 class EditorWidget(QWidget):
@@ -54,6 +72,7 @@ class EditorWidget(QWidget):
         self._file_manager = FileManager()
         self._hot_reload = HotReloadManager(session)
         self._editors: dict[QPlainTextEdit, EditorTab] = {}
+        self._diagnostics_handlers: dict[QPlainTextEdit, object] = {}
         self._shutting_down = False
 
         self._setup_ui()
@@ -97,13 +116,17 @@ class EditorWidget(QWidget):
         self._tabs.tabBar().tabMoved.connect(self._on_tab_moved)
         splitter.addWidget(self._tabs)
 
-        # Panel de errores (derecha)
+        # Panel de errores (derecha). El splitter permite ajustar su anchura;
+        # el ancho mínimo y el ajuste de línea mantienen legibles los mensajes.
         self._error_list = QListWidget()
-        self._error_list.setMaximumWidth(250)
+        self._error_list.setMinimumWidth(260)
+        self._error_list.setWordWrap(True)
+        self._error_list.setTextElideMode(Qt.TextElideMode.ElideNone)
         self._error_list.itemClicked.connect(self._goto_error)
         splitter.addWidget(self._error_list)
 
-        splitter.setStretchFactor(0, 4)
+        splitter.setSizes([720, 420])
+        splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
 
         layout.addWidget(splitter)
@@ -272,7 +295,14 @@ class EditorWidget(QWidget):
             lambda text: self._insert_completion(editor, text)
         )
         linter = InstinctLinter(editor)
-        linter.diagnostics_changed.connect(self._update_errors)
+        # Cada linter está asociado a su editor: las marcas de error deben
+        # aplicarse al editor que emitió los diagnósticos, no solo al visible.
+        diagnostics_handler = (
+            lambda diagnostics, source_editor=editor:
+            self._on_diagnostics(source_editor, diagnostics)
+        )
+        linter.diagnostics_changed.connect(diagnostics_handler)
+        self._diagnostics_handlers[editor] = diagnostics_handler
         context_timer = QTimer(editor)
         context_timer.setSingleShot(True)
         context_timer.setInterval(200)
@@ -315,6 +345,10 @@ class EditorWidget(QWidget):
         tab.content = editor.toPlainText()
         tab.dirty = True
         self._refresh_tab_title(editor)
+
+        # Las marcas de error apuntaban al texto anterior: se limpian hasta
+        # que el linter vuelva a analizar el fuente actual.
+        editor.setExtraSelections([])
 
         # El contexto se reescanea con debounce para no reconstruir el modelo
         # en cada pulsación de tecla.
@@ -468,12 +502,14 @@ class EditorWidget(QWidget):
             timer.stop()
         self._hide_completion(editor)
         linter = editor.property("_linter")
+        handler = self._diagnostics_handlers.pop(editor, None)
         shutdown = getattr(linter, "shutdown", None)
         if callable(shutdown):
-            try:
-                linter.diagnostics_changed.disconnect(self._update_errors)
-            except (TypeError, RuntimeError):
-                pass
+            if handler is not None:
+                try:
+                    linter.diagnostics_changed.disconnect(handler)
+                except (TypeError, RuntimeError):
+                    pass
             shutdown()
 
     def _close_tab(self, index: int) -> None:
@@ -599,22 +635,75 @@ class EditorWidget(QWidget):
     # Panel de errores
     # ------------------------------------------------------------------
 
-    def _update_errors(self, diagnostics) -> None:
-        """Rellena el panel de errores con los diagnósticos del linter."""
-        sender = self.sender()
-        current = self._current_editor()
-        if current is not None:
-            current_linter = current.property("_linter")
-            if sender is not None and current_linter is not sender:
-                return
-        self._render_diagnostics(diagnostics)
+    def _on_diagnostics(self, editor: QPlainTextEdit, diagnostics) -> None:
+        """Aplica los diagnósticos al editor que los emitió.
+
+        El subrayado se actualiza siempre en el editor de origen; el panel de
+        errores solo se refresca si ese editor es el visible.
+        """
+        self._apply_error_highlights(editor, diagnostics)
+        if editor is self._current_editor():
+            self._render_diagnostics(diagnostics)
+
+    def _apply_error_highlights(self, editor: QPlainTextEdit, diagnostics) -> None:
+        """Subraya en rojo las líneas con error del editor indicado.
+
+        Como el compilador no expone columna, se subraya la línea completa;
+        si el mensaje cita un fragmento entre comillas simples y ese texto
+        aparece en la línea, se subraya solo ese fragmento.
+        """
+        document = editor.document()
+        underline = self._error_underline_format()
+        selections: list[QTextEdit.ExtraSelection] = []
+        for diagnostic in diagnostics:
+            line = diagnostic.line
+            if line < 1 or line > document.blockCount():
+                continue
+            block = document.findBlockByLineNumber(line - 1)
+            if not block.isValid():
+                continue
+            text = block.text()
+            if not text.strip():
+                continue
+            start, length = 0, len(text)
+            fragment = _quoted_fragment(diagnostic.message)
+            if fragment:
+                index = text.find(fragment)
+                if index >= 0:
+                    start, length = index, len(fragment)
+            cursor = QTextCursor(block)
+            cursor.setPosition(block.position() + start)
+            cursor.setPosition(
+                block.position() + start + length,
+                QTextCursor.MoveMode.KeepAnchor,
+            )
+            selection = QTextEdit.ExtraSelection()
+            selection.cursor = cursor
+            selection.format = underline
+            selections.append(selection)
+        editor.setExtraSelections(selections)
+
+    @staticmethod
+    def _error_underline_format() -> QTextCharFormat:
+        """Devuelve el formato de subrayado rojo usado en los diagnósticos."""
+        fmt = QTextCharFormat()
+        fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
+        fmt.setUnderlineColor(QColor(ERROR_UNDERLINE_COLOR))
+        return fmt
 
     def _render_diagnostics(self, diagnostics) -> None:
         """Renderiza diagnósticos en el panel de errores."""
         self._error_list.clear()
+        if not diagnostics:
+            # Sin diagnósticos vigentes no deben quedar marcas del lint anterior.
+            current = self._current_editor()
+            if current is not None:
+                current.setExtraSelections([])
+            return
         for d in diagnostics:
             item = QListWidgetItem(f"Línea {d.line}: {d.message}")
             item.setData(Qt.ItemDataRole.UserRole, d.line)
+            item.setToolTip(f"Línea {d.line} ({d.code}): {d.message}")
             self._error_list.addItem(item)
 
     def _goto_error(self, item: QListWidgetItem) -> None:
@@ -632,3 +721,4 @@ class EditorWidget(QWidget):
         )
         editor.setTextCursor(cursor)
         editor.ensureCursorVisible()
+        editor.setFocus()

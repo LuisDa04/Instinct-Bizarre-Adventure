@@ -100,16 +100,19 @@ TERRAIN_DEFAULT = (70, 70, 80)
 
 OBJECT_COLORS: dict[str, tuple[int, int, int]] = {
     "rock": (120, 120, 130),
+    "stone": (142, 138, 148),
+    "wood": (150, 105, 60),
     "steamroller": (206, 162, 54),
     "knives": (198, 198, 210),
 }
-OBJECT_DEFAULT = (160, 120, 60)
+#: Pizarra neutra: los objetos sin color propio no deben parecer un rodillo.
+OBJECT_DEFAULT = (110, 113, 128)
 
 # Nombres con arte procedural propio; los desconocidos conservan su char.
 GRASS_TERRAINS = frozenset({"grass", "morioh"})
 COBBLESTONE_TERRAINS = frozenset({"adoquin"})
 TERRAIN_ART = GRASS_TERRAINS | COBBLESTONE_TERRAINS
-OBJECT_ART = frozenset({"steamroller", "knives"})
+OBJECT_ART = frozenset({"steamroller", "knives", "stone", "rock", "wood"})
 
 # Colores de detalle visual en rejilla y objetos
 TERRAIN_CHAR_COLOR = (235, 235, 235)
@@ -119,7 +122,8 @@ BUTTON_ACTIVE_TEXT = (10, 10, 15)
 STEAMROLLER_METAL = (150, 150, 160)
 KNIFE_HANDLE = (90, 70, 50)
 OBJECT_SHADOW_COLOR = (0, 0, 0, 70)
-OBJECT_CRACK_COLOR = (20, 20, 20)
+OBJECT_CRACK_COLOR = (239, 233, 223)
+OBJECT_INK = (28, 26, 36)
 OBJECT_DEPLETED_THRESHOLD = 0.25
 OBJECT_DEPLETED_DARKEN = 40
 TRANSPARENT = (0, 0, 0, 0)

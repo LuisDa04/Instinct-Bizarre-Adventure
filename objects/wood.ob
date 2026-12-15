@@ -1,0 +1,3 @@
+object Wood
+char w
+resource_max 120
